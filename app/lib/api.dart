@@ -28,7 +28,11 @@ class Api {
   /// The family this session works in ({id, name, role}) and every family the person is in.
   Json? family;
   List<Json> families = const [];
-  bool get isOwner => family?['role'] == 'owner';
+  bool isAdmin = false;
+  String? announcement;
+  bool get isOwner => family?['role'] == 'owner' || family?['role'] == 'admin';
+  /// An admin looking at a family they're not a member of (master access).
+  bool get viewingAsAdmin => family?['role'] == 'admin';
 
   /// Notifies listeners (the app root) when the user signs in or out.
   final ValueNotifier<bool> signedIn = ValueNotifier(false);
@@ -59,6 +63,8 @@ class Api {
     userName = s['name'] as String? ?? userName;
     family = s['family'] as Json?;
     families = ((s['families'] as List?) ?? const []).cast<Json>();
+    isAdmin = s['isAdmin'] == true;
+    announcement = (s['announcement'] as String?)?.trim().isEmpty ?? true ? null : s['announcement'] as String;
   }
 
   /// Every account call (login, sign-up, join, switch family…) answers with a session.
@@ -67,7 +73,7 @@ class Api {
     final p = await SharedPreferences.getInstance();
     await p.setString('token', _token!);
     await p.setString('userName', userName ?? '');
-    await p.setString('session', jsonEncode({'token': _token, 'name': userName, 'family': family, 'families': families}));
+    await p.setString('session', jsonEncode({'token': _token, 'name': userName, 'family': family, 'families': families, 'isAdmin': isAdmin, 'announcement': announcement}));
     signedIn.value = true;
     sessionChanged.value++;
     changes.value++;

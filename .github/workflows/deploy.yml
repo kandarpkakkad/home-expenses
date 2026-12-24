@@ -4,10 +4,8 @@ name: Deploy
 # Worker (which also serves the Flutter web build). Runs on every push to main that
 # touches the API or the app's web-facing code, and on demand.
 #
-# Needs two repository secrets:
-#   CLOUDFLARE_ACCOUNT_ID   the account id (set)
-#   CLOUDFLARE_API_TOKEN    a token from the "Edit Cloudflare Workers" template plus
-#                           Account → D1 → Edit (see docs/CLOUDFLARE_SETUP.md)
+# Needs repository secrets CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (see docs/CLOUDFLARE_SETUP.md)
+# and APP_CONFIG_JSON (contents of app/config/prod.json), plus the variable APP_URL (the live address).
 # Without the token the job is skipped with a warning rather than failing every push.
 on:
   push:
@@ -33,7 +31,7 @@ jobs:
       contents: read
     environment:
       name: production
-      url: https://home-expenses.<your-subdomain>.workers.dev
+      url: ${{ vars.APP_URL }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -63,10 +61,17 @@ jobs:
       - name: Build website
         if: steps.creds.outputs.ok == 'true'
         working-directory: app
+        env:
+          APP_CONFIG_JSON: ${{ secrets.APP_CONFIG_JSON }}
         run: |
+          # the deployment's address and Firebase / Turnstile ids come from a secret, not the repo
+          if [ -n "$APP_CONFIG_JSON" ]; then printf '%s' "$APP_CONFIG_JSON" > config/prod.json; else echo '{}' > config/prod.json; fi
           flutter pub get
           flutter build web --release --dart-define-from-file=config/prod.json
-          python3 tool/write_push_sw.py config/prod.json build/web
+          # the admin website, served at /admin
+          flutter build web --release -t lib/admin_main.dart --base-href /admin/ -o "$PWD/build/web/admin" --dart-define-from-file=config/prod.json
+          python3 tool/finish_web_build.py config/prod.json build/web
+          python3 tool/finish_web_build.py config/prod.json build/web/admin
 
       - uses: actions/setup-node@v7
         if: steps.creds.outputs.ok == 'true'
@@ -93,8 +98,10 @@ jobs:
         run: npx wrangler deploy
 
       - name: Smoke test
-        if: steps.creds.outputs.ok == 'true'
+        if: steps.creds.outputs.ok == 'true' && vars.APP_URL != ''
+        env:
+          APP_URL: ${{ vars.APP_URL }}
         run: |
           sleep 10
-          curl -fsS https://home-expenses.<your-subdomain>.workers.dev/api/health
-          curl -fsS -o /dev/null -w "website: %{http_code}\n" https://home-expenses.<your-subdomain>.workers.dev/
+          curl -fsS "$APP_URL/api/health"
+          curl -fsS -o /dev/null -w "website: %{http_code}\n" "$APP_URL/"

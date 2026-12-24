@@ -108,6 +108,18 @@ jobs:
           channel: stable
           cache: true
 
+      # The deployment's address and Firebase / Turnstile ids aren't in the repo; CI writes them.
+      - name: App config
+        env:
+          APP_CONFIG_JSON: ${{ secrets.APP_CONFIG_JSON }}
+        run: |
+          if [ -z "$APP_CONFIG_JSON" ]; then
+            echo "::warning::APP_CONFIG_JSON secret is not set – building without an API address or push/Turnstile ids"
+            echo '{}' > config/prod.json
+          else
+            printf '%s' "$APP_CONFIG_JSON" > config/prod.json
+          fi
+
       - name: Dependencies
         run: flutter pub get
 

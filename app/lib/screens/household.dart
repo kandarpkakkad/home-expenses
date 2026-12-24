@@ -6,14 +6,12 @@ import '../format.dart';
 import '../live.dart';
 import '../month_bar.dart';
 
-const householdCategories = ['Groceries', 'Fruits & vegetables', 'Milk & dairy', 'Kitchen supplies', 'Cleaning supplies',
-  'Toiletries', 'Pest control', 'Medicines', 'Pooja', 'Repairs & maintenance', 'Other'];
 
 List<Field> get householdFields => [
   Field('month', 'Month', FieldType.month, required: true),
   Field('item', 'Item', FieldType.text, required: true),
   Field('amount', 'Amount', FieldType.money),
-  Field('category', 'Category', FieldType.choice, options: householdCategories),
+  Field('category', 'Category', FieldType.choice, options: familyList('household_categories')),
   Field('date', 'Date', FieldType.date),
   Field('paid_by', 'Paid by', FieldType.choice, options: people),
   Field('details', 'Details', FieldType.text),
@@ -34,7 +32,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => editRecord(context, resource: 'household_expenses', title: 'expense', fields: householdFields,
-            initial: {'month': _month, 'date': ymd(DateTime.now()), 'paid_by': api.userName, 'category': 'Groceries'}),
+            initial: {'month': _month, 'date': ymd(DateTime.now()), 'paid_by': api.userName, 'category': familyList('household_categories').firstOrNull}),
         icon: const Icon(Icons.add), label: const Text('Add expense'),
       ),
       body: Live<List<Json>>(

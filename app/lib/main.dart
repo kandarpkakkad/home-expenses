@@ -5,8 +5,9 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'auth_screens.dart';
-import 'edit_sheet.dart' show setFamilyMembers;
+import 'edit_sheet.dart' show setFamilyLists, setFamilyMembers;
 import 'format.dart';
+import 'page_memory.dart';
 import 'push.dart';
 import 'screens/activity.dart';
 import 'screens/bills.dart';
@@ -39,13 +40,23 @@ class HomeExpensesApp extends StatelessWidget {
         useMaterial3: true,
         inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
       ),
-      home: ValueListenableBuilder<bool>(
-        valueListenable: api.signedIn,
-        builder: (context, signedIn, _) => signedIn ? const Shell() : const LoginScreen(),
-      ),
+      // one root for every address (e.g. …/#/helpers); the open page is restored by PageMemory
+      onGenerateInitialRoutes: (_) => singleRootRoute(const _Root()),
+      onGenerateRoute: (settings) => MaterialPageRoute(builder: (_) => const _Root(), settings: settings),
     );
   }
 }
+
+class _Root extends StatelessWidget {
+  const _Root();
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: api.signedIn,
+        builder: (context, signedIn, _) => signedIn ? const Shell() : const LoginScreen(),
+      );
+}
+
+final _pages = PageMemory('app.tab', const ['summary', 'setup', 'rent', 'bills', 'household', 'helpers']);
 
 class _Dest {
   const _Dest(this.label, this.icon, this.page);
@@ -71,6 +82,11 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _index = 0;
+
+  void _go(int i) {
+    setState(() => _index = i);
+    _pages.remember(i);
+  }
   int _unread = 0;
   Timer? _poll;
   bool _ready = false;
@@ -80,9 +96,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     try {
       if (api.family == null) await api.refreshSession(); // sessions saved by older versions
       if (api.family != null) {
-        final r = await Future.wait([api.get('/api/agreement'), api.get('/api/family/members')]);
+        final r = await Future.wait([api.get('/api/agreement'), api.get('/api/family/members'), api.get('/api/lists')]);
         setAgreementMonths((((r[0] as Json)['months'] as List?) ?? const []).cast<String>());
         setFamilyMembers([for (final m in (r[1] as List).cast<Json>()) m['name'] as String]);
+        setFamilyLists({for (final e in (r[2] as Json).entries) e.key: (e.value as List).cast<String>()});
       }
     } catch (_) {}
     if (mounted) setState(() => _ready = true);
@@ -98,6 +115,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _pages.initial().then((i) { if (mounted) setState(() => _index = i); });
     _loadFamilyData();
     api.changes.addListener(_loadFamilyData);
     api.sessionChanged.addListener(_onSession);
@@ -186,24 +204,45 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         title: FamilySwitcher(page: _dests[_index].label),
         actions: [bell, IconButton(tooltip: 'Settings', onPressed: () => _open(const SettingsScreen()), icon: const Icon(Icons.settings_outlined))],
       ),
-      body: wide
+      body: Column(children: [
+        if (api.viewingAsAdmin)
+          MaterialBanner(
+            backgroundColor: const Color(0xFFFFF2CC),
+            leading: const Icon(Icons.admin_panel_settings_outlined),
+            content: Text("Admin view of ${api.family!['name']} – you're not a member; changes are logged as you."),
+            actions: [TextButton(onPressed: () async {
+              try {
+                final own = api.families.isNotEmpty ? api.families.first['id'] as int : null;
+                if (own != null) { await api.switchFamily(own); } else { await api.refreshSession(); }
+              } catch (_) {}
+            }, child: const Text('Exit'))],
+          ),
+        if (api.announcement != null)
+          MaterialBanner(
+            backgroundColor: const Color(0xFFD6E6F5),
+            leading: const Icon(Icons.campaign_outlined),
+            content: Text(api.announcement!),
+            actions: const [SizedBox.shrink()],
+          ),
+        Expanded(child: wide
           ? Row(children: [
               NavigationRail(
                 selectedIndex: _index,
                 labelType: NavigationRailLabelType.all,
-                onDestinationSelected: (i) => setState(() => _index = i),
+                onDestinationSelected: _go,
                 destinations: [for (final d in _dests) NavigationRailDestination(icon: Icon(d.icon), label: Text(d.label))],
               ),
               const VerticalDivider(width: 1),
               Expanded(child: body),
             ])
-          : body,
+          : body),
+      ]),
       bottomNavigationBar: wide
           ? null
           : NavigationBar(
               selectedIndex: _index,
               labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-              onDestinationSelected: (i) => setState(() => _index = i),
+              onDestinationSelected: _go,
               destinations: [for (final d in _dests) NavigationDestination(icon: Icon(d.icon), label: d.label)],
             ),
     );

@@ -8,9 +8,11 @@ CONFIG=app/config/prod.json
 [ -f "$CONFIG" ] || { echo "Missing $CONFIG (copy app/config/prod.example.json)"; exit 1; }
 
 (cd app && flutter build web --release --dart-define-from-file=config/prod.json)
+# the admin website, served at /admin
+(cd app && flutter build web --release -t lib/admin_main.dart --base-href /admin/ -o "$PWD/build/web/admin" --dart-define-from-file=config/prod.json)
 
-# Web push needs a service worker with the (public) Firebase web config.
-(cd app && python3 tool/write_push_sw.py config/prod.json build/web)
+# Fill the link-preview URL and write the web-push service worker.
+(cd app && python3 tool/finish_web_build.py config/prod.json build/web && python3 tool/finish_web_build.py config/prod.json build/web/admin)
 
 (cd app && flutter build apk --release --dart-define-from-file=config/prod.json)
 echo "APK: app/build/app/outputs/flutter-apk/app-release.apk"

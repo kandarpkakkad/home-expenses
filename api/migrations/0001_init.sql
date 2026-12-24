@@ -1,12 +1,12 @@
--- Home expenses: one table per kind of expense, mirroring the old "New Home Setup" workbook.
+-- Home expenses: one table per kind of expense, mirroring the original spreadsheet.
 -- Money is stored in whole rupees (INTEGER). Dates are 'YYYY-MM-DD', months are 'YYYY-MM'.
 
 CREATE TABLE users (
   id            INTEGER PRIMARY KEY,
-  username      TEXT NOT NULL UNIQUE,          -- login name, lower case (asha, ravi)
-  display_name  TEXT NOT NULL,                 -- what "Paid by" shows (Asha, Ravi)
+  username      TEXT NOT NULL UNIQUE,          -- login name, lower case
+  display_name  TEXT NOT NULL,                 -- what "Paid by" shows
   password_hash TEXT NOT NULL,                 -- pbkdf2$<iterations>$<salt b64>$<hash b64>
-  income_share  REAL NOT NULL DEFAULT 0,       -- 0.7 / 0.3; the fair split uses these
+  income_share  REAL NOT NULL DEFAULT 0,       -- e.g. 0.7 / 0.3; the fair split uses these
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -26,7 +26,7 @@ CREATE TABLE setup_items (
   details    TEXT,
   category   TEXT,
   priority   TEXT CHECK (priority IN ('Must have','Optional') OR priority IS NULL),
-  bought_by  TEXT,                              -- a person's display name, or 'From home'
+  bought_by  TEXT,                              -- a person's display name, or another choice like 'From home'
   notes      TEXT,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

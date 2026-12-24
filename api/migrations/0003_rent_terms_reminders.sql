@@ -12,12 +12,15 @@ CREATE TABLE rent_terms (
   CHECK (start_date <= end_date)
 );
 
--- The current agreement, moved out of the settings table (rent is due by the 5th).
+-- An agreement stored in the older settings keys becomes the first rent period (pay by the 5th).
 INSERT INTO rent_terms (start_date, end_date, monthly_rent, due_day)
-SELECT COALESCE((SELECT value FROM settings WHERE key = 'agreement_start'), '2026-01-01'),
-       COALESCE((SELECT value FROM settings WHERE key = 'agreement_end'), '2026-12-31'),
-       COALESCE(CAST((SELECT value FROM settings WHERE key = 'monthly_rent') AS INTEGER), 25000),
-       5;
+SELECT (SELECT value FROM settings WHERE key = 'agreement_start'),
+       (SELECT value FROM settings WHERE key = 'agreement_end'),
+       CAST((SELECT value FROM settings WHERE key = 'monthly_rent') AS INTEGER),
+       5
+WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'agreement_start')
+  AND EXISTS (SELECT 1 FROM settings WHERE key = 'agreement_end')
+  AND EXISTS (SELECT 1 FROM settings WHERE key = 'monthly_rent');
 DELETE FROM settings WHERE key IN ('monthly_rent', 'agreement_start', 'agreement_end');
 
 -- Pay-by day for each helper (NULL = no reminders until it's set).

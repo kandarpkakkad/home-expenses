@@ -6,8 +6,9 @@ writes api/scripts/seed.sql (gitignored: it holds personal data). Apply it with:
     npx wrangler d1 execute home-expenses --local  --file scripts/seed.sql
     npx wrangler d1 execute home-expenses --remote --file scripts/seed.sql
 
-Run with the MCP server's Python:
-    ~/Downloads/mcp-servers/files-and-drive-tools/.venv/bin/python scripts/import_sheet.py
+Run with the MCP server's Python, giving the sheet and the agreement:
+    ~/Downloads/mcp-servers/files-and-drive-tools/.venv/bin/python scripts/import_sheet.py \
+        <google-sheet-id> <agreement start YYYY-MM-DD> <agreement end YYYY-MM-DD>
 The seed clears every table except users, so it can be re-run safely.
 """
 import datetime as dt
@@ -17,7 +18,9 @@ import sys
 sys.path.insert(0, str(pathlib.Path.home() / "Downloads/mcp-servers/files-and-drive-tools"))
 from tools.gdrive import _svc  # noqa: E402
 
-SHEET_ID = "<google-sheet-id>"
+if len(sys.argv) != 4:
+    sys.exit("usage: import_sheet.py <google-sheet-id> <agreement start YYYY-MM-DD> <agreement end YYYY-MM-DD>")
+SHEET_ID, AGREEMENT_START, AGREEMENT_END = sys.argv[1:4]
 OUT = pathlib.Path(__file__).with_name("seed.sql")
 values = _svc("sheets", "v4").spreadsheets().values()
 
@@ -70,7 +73,7 @@ def insert(table, row):
 # ---- settings ----
 rent = read("'Home rental'!B1:B1")
 out.append("DELETE FROM rent_terms;")
-out.append(f"INSERT INTO rent_terms (start_date, end_date, monthly_rent, due_day) VALUES ('2026-01-01', '2026-12-31', {money(rent[0][0]) if rent and rent[0] else 25000}, 5);")
+out.append(f"INSERT INTO rent_terms (start_date, end_date, monthly_rent, due_day) VALUES ({sql(AGREEMENT_START)}, {sql(AGREEMENT_END)}, {money(rent[0][0]) if rent and rent[0] else 0}, 5);")
 
 # ---- setup items ----
 for r in read("'Setup (one-time)'!A7:H500"):

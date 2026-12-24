@@ -20,6 +20,12 @@ List<String> _people = const [];
 List<String> get people => _people;
 void setFamilyMembers(List<String> names) => _people = List.unmodifiable(names);
 
+/// The family's own lists from the database (setup_categories, household_categories, bill_kinds,
+/// setup_sources) – loaded by the app shell, edited in Settings → Lists.
+Map<String, List<String>> _lists = const {};
+List<String> familyList(String key) => _lists[key] ?? const [];
+void setFamilyLists(Map<String, List<String>> lists) => _lists = Map.unmodifiable(lists);
+
 /// Opens an add/edit form for one record. Returns true if something was saved or deleted.
 Future<bool> editRecord(BuildContext context, {
   required String resource,

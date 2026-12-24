@@ -1,6 +1,6 @@
 # Push notifications (Firebase) setup
 
-Push notifications – "Ravi added Milk – ₹62", "Rent for Dec 2026 – ₹5,000 due by 5 Jan" – reach the
+Push notifications – "Asha added Milk – ₹62", "Rent for Jan 2027 – ₹25,000 due by 5 Feb" – reach the
 phone and the browser through **Firebase Cloud Messaging (FCM)**. Firebase only delivers the
 message; no expense data is stored there. Free, no card. About 5 minutes, once.
 

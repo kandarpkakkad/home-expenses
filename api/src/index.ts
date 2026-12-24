@@ -5,6 +5,7 @@ import { describe } from "./activity";
 import { notifyOthers } from "./push";
 import { agreementOf, dueFor, loadTerms, monthsOrRecent, runReminders, syncHelperSchedule, syncRentSchedule, todayIST, type Term } from "./schedule";
 import { accountRoutes, currentFamily, HttpError, publicRoutes, type FamilyEnv, type FamilyRef } from "./family";
+import { adminRoutes } from "./admin";
 
 export interface Env extends FamilyEnv {
   ASSETS: Fetcher;
@@ -89,6 +90,10 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
   // ---- my account, my families, members, invites ----
   const acct = await accountRoutes(req, env, path, claims, family);
   if (acct) return acct;
+
+  // ---- admin site (admins only) ----
+  const adm = await adminRoutes(req, env, ctx, path, claims);
+  if (adm) return adm;
 
   // Register / unregister this device for push notifications (per person, any family)
   if (path[0] === "push") {

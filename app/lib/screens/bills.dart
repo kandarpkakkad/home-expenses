@@ -6,7 +6,6 @@ import '../format.dart';
 import '../live.dart';
 import '../month_bar.dart';
 
-const billKinds = ['Electricity', 'Gas', 'WiFi / internet', 'Mobile recharge', 'Other'];
 const _icons = {
   'Electricity': Icons.bolt,
   'Gas': Icons.local_fire_department_outlined,
@@ -17,7 +16,7 @@ const _icons = {
 
 List<Field> get billFields => [
   Field('month', 'Month', FieldType.month, required: true),
-  Field('kind', 'Bill', FieldType.choice, options: billKinds, required: true),
+  Field('kind', 'Bill', FieldType.choice, options: familyList('bill_kinds'), required: true),
   Field('amount', 'Amount', FieldType.money, required: true),
   Field('paid_on', 'Paid on', FieldType.date),
   Field('paid_by', 'Paid by', FieldType.choice, options: people),

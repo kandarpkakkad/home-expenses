@@ -93,11 +93,16 @@ export async function familiesOf(db: D1Database, userId: number): Promise<Family
 
 /** Token + profile for a user working in `fam` (or their last / first family). */
 async function session(env: FamilyEnv, userId: number, fam?: number | null) {
-  const user = await env.DB.prepare(`SELECT id, username, display_name, email, last_family_id FROM users WHERE id = ?`).bind(userId)
-    .first<{ id: number; username: string; display_name: string; email: string | null; last_family_id: number | null }>();
-  if (!user) throw new HttpError(401, "Please sign in again");
+  const user = await env.DB.prepare(`SELECT id, username, display_name, email, last_family_id, is_admin, disabled FROM users WHERE id = ?`).bind(userId)
+    .first<{ id: number; username: string; display_name: string; email: string | null; last_family_id: number | null; is_admin: number; disabled: number }>();
+  if (!user || user.disabled) throw new HttpError(401, "Please sign in again");
   const families = await familiesOf(env.DB, userId);
-  const current = families.find((f) => f.id === fam) ?? families.find((f) => f.id === user.last_family_id) ?? families[0] ?? null;
+  let current = families.find((f) => f.id === fam) ?? families.find((f) => f.id === user.last_family_id) ?? families[0] ?? null;
+  // an admin can open any family (master access) without being a member
+  if (fam && user.is_admin && current?.id !== fam) {
+    const f = await env.DB.prepare(`SELECT id, name FROM families WHERE id = ?`).bind(fam).first<{ id: number; name: string }>();
+    if (f) current = { ...f, role: "admin" };
+  }
   if (current && current.id !== user.last_family_id) {
     await env.DB.prepare(`UPDATE users SET last_family_id = ? WHERE id = ?`).bind(current.id, userId).run();
   }
@@ -105,18 +110,28 @@ async function session(env: FamilyEnv, userId: number, fam?: number | null) {
     token: await signToken(user.id, user.display_name, current?.id ?? null, env.JWT_SECRET),
     name: user.display_name, username: user.username, email: user.email,
     family: current, families,
+    isAdmin: Boolean(user.is_admin),
+    announcement: (await appConfig(env.DB)).announcement || null,
   };
 }
 
+export { session };
+
 /** Which family this request works in (checks the person is still a member). */
 export async function currentFamily(db: D1Database, claims: TokenClaims): Promise<FamilyRef | null> {
+  const u = await db.prepare(`SELECT last_family_id, is_admin, disabled FROM users WHERE id = ?`).bind(claims.sub)
+    .first<{ last_family_id: number | null; is_admin: number; disabled: number }>();
+  if (!u || u.disabled) throw new HttpError(401, "Please sign in again");
   if (claims.fam) {
     const f = await db.prepare(`SELECT f.id, f.name, m.role FROM memberships m JOIN families f ON f.id = m.family_id
         WHERE m.user_id = ? AND m.family_id = ?`).bind(claims.sub, claims.fam).first<FamilyRef>();
     if (f) return f;
+    if (u.is_admin) { // master access
+      const a = await db.prepare(`SELECT id, name, 'admin' AS role FROM families WHERE id = ?`).bind(claims.fam).first<FamilyRef>();
+      if (a) return a;
+    }
   }
   // older tokens (no fam) or removed from that family: fall back to their last / first family
-  const u = await db.prepare(`SELECT last_family_id FROM users WHERE id = ?`).bind(claims.sub).first<{ last_family_id: number | null }>();
   const fams = await familiesOf(db, claims.sub);
   return fams.find((f) => f.id === u?.last_family_id) ?? fams[0] ?? null;
 }
@@ -139,12 +154,29 @@ async function inviteFor(db: D1Database, code: string) {
   return inv;
 }
 
+export const LISTS = ["setup_categories", "household_categories", "bill_kinds", "setup_sources"] as const;
+
+/** The choices this family sees: everyone's catalog plus anything approved just for this family. */
+export async function listsOf(db: D1Database, familyId: number): Promise<Record<string, string[]>> {
+  const { results } = await db.prepare(`SELECT list, name FROM catalog WHERE active = 1 AND (family_id IS NULL OR family_id = ?)
+      ORDER BY sort, name COLLATE NOCASE`).bind(familyId).all<{ list: string; name: string }>();
+  const out: Record<string, string[]> = Object.fromEntries(LISTS.map((l) => [l, [] as string[]]));
+  for (const r of results) out[r.list]?.push(r.name);
+  return out;
+}
+
+/** App-wide settings from the admin site. */
+export async function appConfig(db: D1Database): Promise<Record<string, string>> {
+  const { results } = await db.prepare(`SELECT key, value FROM app_config`).all<{ key: string; value: string }>();
+  return Object.fromEntries(results.map((r) => [r.key, r.value]));
+}
+
 async function addMember(db: D1Database, userId: number, familyId: number, role: "owner" | "member", share: number) {
   await db.prepare(`INSERT OR IGNORE INTO memberships (user_id, family_id, role, income_share) VALUES (?, ?, ?, ?)`)
     .bind(userId, familyId, role, share).run();
 }
 
-const ownerOnly = (f: FamilyRef) => { if (f.role !== "owner") throw new HttpError(403, "Only the family owner can do that"); };
+const ownerOnly = (f: FamilyRef) => { if (f.role !== "owner" && f.role !== "admin") throw new HttpError(403, "Only the family owner can do that"); };
 
 const body = async (req: Request) => { try { return (await req.json()) as Json; } catch { throw new BadRequest("Body must be JSON"); } };
 
@@ -157,12 +189,13 @@ export async function publicRoutes(req: Request, env: FamilyEnv, path: string[])
   if (path[0] === "login" && method === "POST") {
     const b = await body(req);
     const login = String(b.username ?? "").trim().toLowerCase();
-    const user = await db.prepare(`SELECT id, password_hash FROM users WHERE username = ? OR lower(email) = ?`).bind(login, login)
-      .first<{ id: number; password_hash: string }>();
+    const user = await db.prepare(`SELECT id, password_hash, disabled FROM users WHERE username = ? OR lower(email) = ?`).bind(login, login)
+      .first<{ id: number; password_hash: string; disabled: number }>();
     if (!user || !(await verifyPassword(String(b.password ?? ""), user.password_hash))) {
       await rateLimit(db, req, "login_fail", 20, 15);
       throw new HttpError(401, "Wrong username or password");
     }
+    if (user.disabled) throw new HttpError(403, "This account has been disabled. Contact the admin.");
     return Response.json(await session(env, user.id));
   }
 
@@ -171,6 +204,7 @@ export async function publicRoutes(req: Request, env: FamilyEnv, path: string[])
     const b = await body(req);
     const username = cleanUsername(b.username), email = cleanEmail(b.email), password = cleanPassword(b.password);
     const displayName = cleanName(b.displayName, "Your name"), familyName = cleanName(b.familyName, "Family name", 60);
+    if ((await appConfig(db)).signup_open === "0") throw new HttpError(403, "New sign-ups are closed right now. Ask a family to invite you.");
     await rateLimit(db, req, "signup", 5, 60);
     await verifyHuman(env, req, b.turnstileToken);
     const userId = await createUser(db, username, email, password, displayName);
@@ -275,7 +309,8 @@ export async function accountRoutes(req: Request, env: FamilyEnv, path: string[]
     if (method === "POST") {
       const b = await body(req);
       const n = await db.prepare(`SELECT COUNT(*) n FROM memberships WHERE user_id = ?`).bind(claims.sub).first<{ n: number }>();
-      if ((n?.n ?? 0) >= 10) throw new BadRequest("You can be in at most 10 families");
+      const maxFams = Number((await appConfig(db)).max_families_per_user ?? 10) || 10;
+      if ((n?.n ?? 0) >= maxFams) throw new BadRequest(`You can be in at most ${maxFams} families`);
       const f = await db.prepare(`INSERT INTO families (name, created_by) VALUES (?, ?) RETURNING id`).bind(cleanName(b.name, "Family name", 60), claims.sub).first<{ id: number }>();
       await addMember(db, claims.sub, f!.id, "owner", 1);
       return Response.json(await session(env, claims.sub, f!.id), { status: 201 });
@@ -363,6 +398,36 @@ export async function accountRoutes(req: Request, env: FamilyEnv, path: string[]
     }
   }
 
+  // ---- choices (categories etc.) and requests for new ones ----
+  if (path[0] === "lists" && path.length === 1 && method === "GET") return Response.json(await listsOf(db, needFamily().id));
+  if (path[0] === "category-requests" && path.length === 1) {
+    const f = needFamily();
+    if (method === "GET") {
+      const { results } = await db.prepare(`SELECT r.id, r.list, r.name, r.note, r.status, r.scope, r.admin_note AS adminNote, r.created_at AS createdAt,
+          u.display_name AS requestedBy FROM category_requests r JOIN users u ON u.id = r.user_id
+          WHERE r.family_id = ? ORDER BY r.id DESC LIMIT 50`).bind(f.id).all();
+      return Response.json(results);
+    }
+    if (method === "POST") {
+      const b = await body(req);
+      const list = String(b.list ?? "");
+      if (!(LISTS as readonly string[]).includes(list)) throw new BadRequest("Unknown list");
+      const name = cleanName(b.name, "Name", 40);
+      const have = await db.prepare(`SELECT 1 FROM catalog WHERE list = ? AND lower(name) = lower(?) AND active = 1 AND (family_id IS NULL OR family_id = ?)`)
+        .bind(list, name, f.id).first();
+      if (have) throw new HttpError(409, `"${name}" is already available`);
+      const pending = await db.prepare(`SELECT 1 FROM category_requests WHERE family_id = ? AND list = ? AND lower(name) = lower(?) AND status = 'pending'`)
+        .bind(f.id, list, name).first();
+      if (pending) throw new HttpError(409, `"${name}" is already waiting for approval`);
+      const open = await db.prepare(`SELECT COUNT(*) n FROM category_requests WHERE family_id = ? AND status = 'pending'`).bind(f.id).first<{ n: number }>();
+      if ((open?.n ?? 0) >= 20) throw new BadRequest("Your family already has 20 requests waiting – please wait for the admin");
+      const note = b.note == null ? null : String(b.note).trim().slice(0, 200) || null;
+      const row = await db.prepare(`INSERT INTO category_requests (family_id, user_id, list, name, note) VALUES (?, ?, ?, ?, ?) RETURNING id`)
+        .bind(f.id, claims.sub, list, name, note).first<{ id: number }>();
+      return Response.json({ id: row!.id, status: "pending" }, { status: 201 });
+    }
+  }
+
   // ---- invites ----
   if (path[0] === "invites" && path.length === 1) {
     const f = needFamily();
@@ -373,9 +438,11 @@ export async function accountRoutes(req: Request, env: FamilyEnv, path: string[]
     }
     if (method === "POST") {
       ownerOnly(f);
+      const cfg = await appConfig(db);
+      const days = Math.min(Math.max(Number(cfg.invite_days) || 7, 1), 60), uses = Math.min(Math.max(Number(cfg.invite_max_uses) || 5, 1), 50);
       const code = randomCode(8);
-      await db.prepare(`INSERT INTO invites (code, family_id, created_by, expires_at, max_uses) VALUES (?, ?, ?, ?, 5)`).bind(code, f.id, claims.sub, inHours(24 * 7)).run();
-      return Response.json({ code, link: `${origin}/?invite=${code}`, expiresInDays: 7, familyName: f.name }, { status: 201 });
+      await db.prepare(`INSERT INTO invites (code, family_id, created_by, expires_at, max_uses) VALUES (?, ?, ?, ?, ?)`).bind(code, f.id, claims.sub, inHours(24 * days), uses).run();
+      return Response.json({ code, link: `${origin}/?invite=${code}`, expiresInDays: days, maxUses: uses, familyName: f.name }, { status: 201 });
     }
   }
   if (path[0] === "invites" && path[1] && path.length === 2 && method === "DELETE") {

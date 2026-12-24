@@ -1,6 +1,6 @@
 -- Multi-family: families, memberships (one person can be in several families), invites,
 -- password resets, and a family_id on every piece of data.
--- Existing data becomes family 1, "Sharma family" (asha = owner, everyone else = member).
+-- Data that existed before families becomes family 1 (renamed in the app); the first user is its owner.
 
 CREATE TABLE families (
   id         INTEGER PRIMARY KEY,
@@ -25,11 +25,11 @@ ALTER TABLE users ADD COLUMN last_family_id INTEGER;   -- reopened after signing
 CREATE UNIQUE INDEX idx_users_email ON users(lower(email)) WHERE email IS NOT NULL;
 
 INSERT INTO families (id, name, created_by)
-SELECT 1, 'Sharma family', (SELECT id FROM users WHERE username = 'asha')
+SELECT 1, 'My family', (SELECT MIN(id) FROM users)
 WHERE EXISTS (SELECT 1 FROM users);
 
 INSERT INTO memberships (user_id, family_id, role, income_share)
-SELECT id, 1, CASE WHEN username = 'asha' THEN 'owner' ELSE 'member' END, income_share
+SELECT id, 1, CASE WHEN id = (SELECT MIN(id) FROM users) THEN 'owner' ELSE 'member' END, income_share
 FROM users WHERE EXISTS (SELECT 1 FROM families WHERE id = 1);
 
 -- ---- family_id on simple tables (no uniqueness involved) ----

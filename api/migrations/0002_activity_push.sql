@@ -7,7 +7,7 @@ CREATE TABLE activity (
   action     TEXT NOT NULL CHECK (action IN ('added','updated','deleted')),
   resource   TEXT NOT NULL,                 -- setup_items, rental_payments, ...
   record_id  INTEGER,
-  summary    TEXT NOT NULL,                 -- "Ravi marked Rent – Jan 2027 as PAID (₹25,000)"
+  summary    TEXT NOT NULL,                 -- e.g. "Asha marked Rent – Jan 2027 as paid (₹25,000)"
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX idx_activity_created ON activity(id DESC);

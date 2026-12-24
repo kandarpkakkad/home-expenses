@@ -21,3 +21,6 @@ key.properties
 .env
 .env.*
 !.env.example
+
+# app config with this deployment's address and Firebase/Turnstile ids (CI writes it from APP_CONFIG_JSON)
+app/config/prod.json

@@ -82,8 +82,8 @@ Changing this secret later signs everyone out (they just sign in again).
 ## 7. Create the two logins
 
 ```sh
-node scripts/add-user.mjs asha Asha 0.7 --remote
-node scripts/add-user.mjs ravi   Ravi   0.3 --remote
+# usually not needed: people sign up in the app. To create a login by hand:
+node scripts/add-user.mjs asha Asha 1 --remote --owner
 ```
 
 Each prints a one-time random password. Sign in with it and change it in
@@ -122,7 +122,7 @@ It needs an API token (the account id secret is already set):
 4. Store it without pasting it anywhere:
 
    ```sh
-   gh secret set CLOUDFLARE_API_TOKEN --repo kandarpkakkad/home-expenses   # paste when prompted
+   gh secret set CLOUDFLARE_API_TOKEN --repo <you>/home-expenses   # paste when prompted
    ```
 
 Until the token is set, the Deploy workflow skips itself with a warning.

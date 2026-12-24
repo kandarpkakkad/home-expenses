@@ -6,16 +6,15 @@ import '../format.dart';
 import '../live.dart';
 
 const setupStatuses = ['TO ORDER', 'ADDED TO CART', 'ORDERED', 'RECEIVED', 'ALREADY HAVE'];
-const setupCategories = ['Appliances', 'Home & furniture', 'Bedroom', 'Kitchen tools', 'Cookware', 'Storage', 'Tableware', 'Cleaning', 'Bathroom', 'Pooja', 'Other'];
 
 List<Field> get setupFields => [
   Field('item', 'Item', FieldType.text, required: true),
   Field('status', 'Status', FieldType.choice, options: setupStatuses, required: true),
   Field('cost', 'Cost', FieldType.money),
   Field('details', 'Size / details', FieldType.text),
-  Field('category', 'Category', FieldType.choice, options: setupCategories),
+  Field('category', 'Category', FieldType.choice, options: familyList('setup_categories')),
   Field('priority', 'Priority', FieldType.choice, options: ['Must have', 'Optional']),
-  Field('bought_by', 'Bought by', FieldType.choice, options: [...people, 'From home']),
+  Field('bought_by', 'Bought by', FieldType.choice, options: [...people, ...familyList('setup_sources')]),
   Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
 
@@ -83,30 +82,39 @@ class _SetupScreenState extends State<SetupScreen> {
           const SizedBox(height: 8),
           if (shown.isEmpty) const Card(margin: EdgeInsets.zero, child: Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Nothing here')))),
           // Must have first, then Optional, then anything without a priority; A–Z inside each group.
-          for (final (label, group) in _byPriority(shown)) ...[
-            SectionTitle('$label (${group.length})',
-                trailing: Text(money(group.fold<num>(0, (a, i) => a + (asNum(i['cost']) ?? 0))), style: const TextStyle(fontWeight: FontWeight.w600))),
+          for (final (label, group) in _byPriority(shown))
             Card(
-              margin: EdgeInsets.zero,
+              margin: const EdgeInsets.only(top: 10),
               clipBehavior: Clip.antiAlias,
-              child: Column(children: [
-                for (final i in group)
-                  Container(
-                    color: i['status'] == 'TO ORDER' ? null : statusColors(i['status'] as String?).bg.withValues(alpha: 0.45),
-                    child: ListTile(
-                      title: Text(i['item'] as String),
-                      subtitle: Text([i['details'], i['category'], i['bought_by']].where((x) => x != null && '$x'.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                        Text(money(asNum(i['cost'])), style: const TextStyle(fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 4),
-                        StatusChip(i['status'] as String?),
-                      ]),
-                      onTap: () => editRecord(context, resource: 'setup_items', title: 'setup item', fields: setupFields, record: i),
+              // tap the header to collapse / expand; remembered while the app is open
+              child: ExpansionTile(
+                key: PageStorageKey('setup-group-$label'),
+                initiallyExpanded: true,
+                maintainState: true,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                title: Text('$label (${group.length})', style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text('Total ${money(group.fold<num>(0, (a, i) => a + (asNum(i['cost']) ?? 0)))}'
+                    ' · spent ${money(group.where((i) => ['ORDERED', 'RECEIVED'].contains(i['status'])).fold<num>(0, (a, i) => a + (asNum(i['cost']) ?? 0)))}'),
+                childrenPadding: EdgeInsets.zero,
+                children: [
+                  for (final i in group)
+                    Container(
+                      color: i['status'] == 'TO ORDER' ? null : statusColors(i['status'] as String?).bg.withValues(alpha: 0.45),
+                      child: ListTile(
+                        title: Text(i['item'] as String),
+                        subtitle: Text([i['details'], i['category'], i['bought_by']].where((x) => x != null && '$x'.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          Text(money(asNum(i['cost'])), style: const TextStyle(fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 4),
+                          StatusChip(i['status'] as String?),
+                        ]),
+                        onTap: () => editRecord(context, resource: 'setup_items', title: 'setup item', fields: setupFields, record: i),
+                      ),
                     ),
-                  ),
-              ]),
+                ],
+              ),
             ),
-          ],
         ]);
       }),
     );
