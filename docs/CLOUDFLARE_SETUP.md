@@ -26,11 +26,12 @@ the limit resets at 05:30 IST (00:00 UTC). Nothing is ever charged unless you up
 ## 2. Choose your workers.dev address
 
 1. In the dashboard sidebar open **Compute (Workers) → Workers & Pages**.
-2. On first visit Cloudflare asks for a **workers.dev subdomain** – pick something short,
-   e.g. `kk-home`. It can't easily be changed later.
-3. The app will live at `https://home-expenses.<subdomain>.workers.dev`.
-
-(If you skip this, `wrangler deploy` asks for the subdomain the first time instead.)
+2. If it shows **Create application** / "Add an application": **skip it**. That's for building
+   an app in the browser; our app is code, and `wrangler deploy` (step 5) creates it.
+3. Set the **workers.dev subdomain** if Cloudflare asks (or later under Workers & Pages →
+   Settings → Subdomain) – pick something short, e.g. `kk-home`. If you skip it,
+   `wrangler deploy` asks the first time instead.
+4. The app will live at `https://home-expenses.<subdomain>.workers.dev`.
 
 ## 3. Connect this Mac to the account
 
