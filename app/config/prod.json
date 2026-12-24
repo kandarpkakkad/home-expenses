@@ -1,9 +1,10 @@
 {
   "API_URL": "https://home-expenses.<your-subdomain>.workers.dev",
-  "FB_API_KEY": "",
-  "FB_PROJECT_ID": "",
-  "FB_SENDER_ID": "",
-  "FB_APP_ID_WEB": "",
-  "FB_APP_ID_ANDROID": "",
-  "FB_VAPID_KEY": ""
+  "FB_API_KEY": "<firebase-web-api-key>",
+  "FB_PROJECT_ID": "<firebase-project>",
+  "FB_SENDER_ID": "<firebase-sender-id>",
+  "FB_APP_ID_WEB": "<firebase-web-app-id>",
+  "FB_APP_ID_ANDROID": "<firebase-android-app-id>",
+  "FB_VAPID_KEY": "<web-push-key>",
+  "FB_API_KEY_ANDROID": "<firebase-android-api-key>"
 }

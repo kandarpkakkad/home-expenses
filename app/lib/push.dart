@@ -6,7 +6,10 @@ import 'api.dart';
 
 /// Firebase is used ONLY to deliver push notifications; all data lives in Cloudflare D1.
 /// Values come from --dart-define-from-file=config/prod.json. Missing values = push off.
-const _apiKey = String.fromEnvironment('FB_API_KEY');
+const _apiKeyWeb = String.fromEnvironment('FB_API_KEY');
+// Firebase restricts API keys per platform, so Android has its own (from google-services.json).
+const _apiKeyAndroid = String.fromEnvironment('FB_API_KEY_ANDROID');
+const _apiKey = kIsWeb || _apiKeyAndroid == '' ? _apiKeyWeb : _apiKeyAndroid;
 const _projectId = String.fromEnvironment('FB_PROJECT_ID');
 const _senderId = String.fromEnvironment('FB_SENDER_ID');
 const _appIdWeb = String.fromEnvironment('FB_APP_ID_WEB');
