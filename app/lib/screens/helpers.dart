@@ -7,10 +7,11 @@ import '../live.dart';
 import '../month_bar.dart';
 import 'rental.dart' show payStatuses;
 
-const helperFields = [
+final helperFields = [
   Field('role', 'Role', FieldType.text, required: true),
   Field('name', 'Name', FieldType.text),
   Field('monthly_pay', 'Monthly pay', FieldType.money),
+  Field('due_day', 'Pay by (day of the month) – daily reminders from the 1st until paid', FieldType.choice, options: dueDays),
   Field('start_date', 'Start date', FieldType.date),
   Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
@@ -65,7 +66,7 @@ class _HelpersScreenState extends State<HelpersScreen> {
                 ListTile(
                   leading: const Icon(Icons.person_outline),
                   title: Text(h['role'] as String),
-                  subtitle: Text([h['name'], if (h['start_date'] != null) 'since ${dateLabel(h['start_date'])}'].where((x) => x != null).join(' · ')),
+                  subtitle: Text([h['name'], h['due_day'] == null ? 'pay-by day not set' : 'pay by the ${ordinal(h['due_day'] as int)}', if (h['start_date'] != null) 'since ${dateLabel(h['start_date'])}'].where((x) => x != null).join(' · ')),
                   trailing: Text(h['monthly_pay'] == null ? 'Set pay' : '${money(asNum(h['monthly_pay']))}/month',
                       style: TextStyle(fontWeight: FontWeight.w600, color: h['monthly_pay'] == null ? Theme.of(context).colorScheme.error : null)),
                   onTap: () => editRecord(context, resource: 'helpers', title: 'helper', fields: helperFields, record: h),

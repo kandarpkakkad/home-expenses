@@ -24,8 +24,13 @@ String dateLabel(String? ymd) {
 String ymd(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 String ym(DateTime d) => DateFormat('yyyy-MM').format(d);
 
-/// Months of the rental agreement: Dec 2026 – Nov 2027.
-List<String> agreementMonths({String start = '2026-12', String end = '2027-11'}) {
+/// Months of the rental agreement, loaded from /api/agreement by the app shell.
+List<String> _agreementMonths = const [];
+void setAgreementMonths(List<String> months) => _agreementMonths = months;
+
+List<String> agreementMonths() => _agreementMonths.isNotEmpty ? _agreementMonths : _monthsBetween('2026-12', '2027-11');
+
+List<String> _monthsBetween(String start, String end) {
   final out = <String>[];
   var d = DateTime(int.parse(start.substring(0, 4)), int.parse(start.substring(5, 7)));
   final last = DateTime(int.parse(end.substring(0, 4)), int.parse(end.substring(5, 7)));
@@ -39,6 +44,7 @@ List<String> agreementMonths({String start = '2026-12', String end = '2027-11'})
 /// The month to open by default: this month if it's inside the agreement, else the nearest end.
 String defaultMonth(List<String> months) {
   final now = ym(DateTime.now());
+  if (months.isEmpty) return now;
   if (months.contains(now)) return now;
   return now.compareTo(months.first) < 0 ? months.first : months.last;
 }

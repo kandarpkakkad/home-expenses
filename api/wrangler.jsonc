@@ -3,6 +3,8 @@
   "name": "home-expenses",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // Payment reminders every day at 09:00 IST (03:30 UTC)
+  "triggers": { "crons": ["30 3 * * *"] },
   "assets": {
     "directory": "../app/build/web",
     "binding": "ASSETS",

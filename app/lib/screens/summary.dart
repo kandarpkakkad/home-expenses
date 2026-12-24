@@ -18,9 +18,10 @@ class SummaryScreen extends StatelessWidget {
         final wide = MediaQuery.of(context).size.width > 900;
         final charts = [
           _Card(title: 'Spent so far, by expense type', child: _SpentPie(s)),
-          _Card(title: 'Share vs fair share', subtitle: 'Black line = fair-share limit · red = over their share', child: _FairChart(s)),
+          _Card(title: 'Share vs fair share', subtitle: 'Dotted line = each person\'s fair-share limit · red = over their share', child: _FairChart(s)),
         ];
         return PageBody(maxWidth: 1200, children: [
+          _DueCard(s),
           _Settlement(s),
           const SizedBox(height: 12),
           _Totals(s),
@@ -188,48 +189,55 @@ class _FairChart extends StatelessWidget {
 
   static const _within = Color(0xFF257DE0); // paid + to pay, inside the fair share
   static const _over = Color(0xFFD9534F);   // the part above the fair share
-  static const _room = Color(0xFFDDDDDD);   // fair share not used yet
-  static const _limit = Color(0xFF222222);  // the threshold marker
+  static const _room = Color(0xFFE3E3E3);   // fair share not used yet
+  /// One colour per person for their dotted limit line (and their name).
+  static const personColors = [Color(0xFF6A3FB5), Color(0xFF00897B), Color(0xFFB8860B)];
 
   @override
   Widget build(BuildContext context) {
     final people = ((s['fairSplit'] as Json)['people'] as List).cast<Json>();
-    final maxY = people.fold<double>(1, (a, p) => math.max(a, math.max(asNum(p['committed'])!.toDouble(), asNum(p['fairShare'])!.toDouble()))) * 1.18;
-    final t = maxY * 0.012; // marker thickness in chart units (~3 px)
+    final maxY = people.fold<double>(1, (a, p) => math.max(a, math.max(asNum(p['committed'])!.toDouble(), asNum(p['fairShare'])!.toDouble()))) * 1.2;
+    Color colorOf(int i) => personColors[i % personColors.length];
 
     BarChartRodData rod(Json p) {
       final c = asNum(p['committed'])!.toDouble(), f = asNum(p['fairShare'])!.toDouble();
-      final stack = <BarChartRodStackItem>[
-        BarChartRodStackItem(0, math.min(c, f), _within),
-        if (c > f) BarChartRodStackItem(f, c, _over) else BarChartRodStackItem(c, f, _room),
-        // drawn last = on top: the fair-share threshold, visible even when the bar is taller
-        BarChartRodStackItem(f - t / 2, f + t / 2, _limit),
-      ];
-      return BarChartRodData(toY: math.max(c, f + t / 2), width: 64, rodStackItems: stack, color: Colors.transparent,
-          borderRadius: BorderRadius.zero);
+      return BarChartRodData(
+        toY: math.max(c, f),
+        width: 64,
+        color: Colors.transparent,
+        borderRadius: BorderRadius.zero,
+        rodStackItems: [
+          BarChartRodStackItem(0, math.min(c, f), _within),
+          if (c > f) BarChartRodStackItem(f, c, _over) else BarChartRodStackItem(c, f, _room),
+        ],
+      );
     }
 
     return Column(children: [
       SizedBox(
-        height: 220,
+        height: 230,
         child: BarChart(BarChartData(
           maxY: maxY,
           alignment: BarChartAlignment.spaceAround,
           gridData: const FlGridData(drawVerticalLine: false),
           borderData: FlBorderData(show: false),
+          // Each person's fair-share threshold: a dotted line in their colour, drawn over the bars.
+          extraLinesData: ExtraLinesData(extraLinesOnTop: true, horizontalLines: [
+            for (var i = 0; i < people.length; i++)
+              HorizontalLine(
+                y: asNum(people[i]['fairShare'])!.toDouble(),
+                color: colorOf(i),
+                strokeWidth: 2,
+                dashArray: const [6, 4],
+              ),
+          ]),
           titlesData: FlTitlesData(
             topTitles: const AxisTitles(), rightTitles: const AxisTitles(),
             leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 56, getTitlesWidget: (v, m) => Text(_k(v), style: const TextStyle(fontSize: 10)))),
-            bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 34, getTitlesWidget: (v, m) {
-              final p = people[v.toInt()];
-              return Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(p['name'] as String, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  Text('limit ${money(asNum(p['fairShare']))}', style: const TextStyle(fontSize: 10)),
-                ]),
-              );
-            })),
+            bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, m) => Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(people[v.toInt()]['name'] as String, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: colorOf(v.toInt()))),
+            ))),
           ),
           barTouchData: BarTouchData(touchTooltipData: BarTouchTooltipData(
             getTooltipColor: (_) => Colors.black87,
@@ -246,14 +254,30 @@ class _FairChart extends StatelessWidget {
         )),
       ),
       const SizedBox(height: 8),
-      Wrap(spacing: 14, runSpacing: 4, children: [
+      Wrap(spacing: 14, runSpacing: 4, alignment: WrapAlignment.center, children: [
         const _Legend(color: _within, label: 'Within share'),
         const _Legend(color: _over, label: 'Over share'),
         const _Legend(color: _room, label: 'Share not used yet'),
-        _Legend(color: _limit, label: 'Fair-share limit (${people.map((p) => ((asNum(p['share']) ?? 0) * 10).round()).join(' : ')})'),
+        for (var i = 0; i < people.length; i++)
+          _DashLegend(color: colorOf(i), label: "${people[i]['name']}'s limit ${money(asNum(people[i]['fairShare']))} (${((asNum(people[i]['share']) ?? 0) * 100).round()}%)"),
       ]),
     ]);
   }
+}
+
+class _DashLegend extends StatelessWidget {
+  const _DashLegend({required this.color, required this.label});
+  final Color color;
+  final String label;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var k = 0; k < 3; k++) Container(width: 5, height: 2, margin: const EdgeInsets.only(right: 2), color: color),
+          const SizedBox(width: 4),
+          Text(label, style: const TextStyle(fontSize: 12)),
+        ]),
+      );
 }
 
 String _k(double v) => v >= 100000 ? '₹${(v / 100000).toStringAsFixed(1)}L' : v >= 1000 ? '₹${(v / 1000).round()}k' : '₹${v.round()}';
@@ -418,5 +442,39 @@ class _CategoryBars extends StatelessWidget {
           ]),
         ),
     ]);
+  }
+}
+
+/// Unpaid rent / helper pay for this month, with due dates (reminders go out daily until paid).
+class _DueCard extends StatelessWidget {
+  const _DueCard(this.s);
+  final Json s;
+  @override
+  Widget build(BuildContext context) {
+    final due = ((s['due'] as List?) ?? const []).cast<Json>();
+    if (due.isEmpty) return const SizedBox.shrink();
+    final today = ymd(DateTime.now());
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Due this month', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+          for (final d in due)
+            Builder(builder: (context) {
+              final overdue = (d['due'] as String).compareTo(today) < 0;
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Icon(d['kind'] == 'rent' ? Icons.home_outlined : Icons.person_outline, color: overdue ? Theme.of(context).colorScheme.error : null),
+                title: Text(d['label'] as String),
+                subtitle: Text('${overdue ? 'Overdue – was due' : 'Due by'} ${dateLabel(d['due'] as String)}${d['status'] == 'PARTIALLY PAID' ? ' · partly paid' : ''}',
+                    style: TextStyle(color: overdue ? Theme.of(context).colorScheme.error : null)),
+                trailing: Text(money(asNum(d['amount'])), style: const TextStyle(fontWeight: FontWeight.w700)),
+              );
+            }),
+        ]),
+      ),
+    );
   }
 }

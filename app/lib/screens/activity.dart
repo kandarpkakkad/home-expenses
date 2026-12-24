@@ -9,7 +9,7 @@ class ActivityScreen extends StatelessWidget {
   const ActivityScreen({super.key, required this.onRead});
   final VoidCallback onRead;
 
-  static const _icons = {'added': Icons.add_circle_outline, 'updated': Icons.edit_outlined, 'deleted': Icons.delete_outline};
+  static const _icons = {'added': Icons.add_circle_outline, 'updated': Icons.edit_outlined, 'deleted': Icons.delete_outline, 'reminder': Icons.alarm};
 
   @override
   Widget build(BuildContext context) {

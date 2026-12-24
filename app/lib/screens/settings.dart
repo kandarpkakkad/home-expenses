@@ -14,10 +14,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   String? _pushStatus;
 
-  Future<(List<Json>, Json)> _load() async {
-    final r = await Future.wait([api.get('/api/people'), api.get('/api/settings')]);
-    return ((r[0] as List).cast<Json>(), r[1] as Json);
-  }
+  Future<List<Json>> _load() async => (await api.get('/api/people') as List).cast<Json>();
 
   Future<void> _editShares(List<Json> people) async {
     final ctls = {for (final p in people) p['name'] as String: TextEditingController(text: '${((asNum(p['share']) ?? 0) * 100).round()}')};
@@ -38,25 +35,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await api.put('/api/people', {for (final e in ctls.entries) e.key: (num.tryParse(e.value.text) ?? 0) / 100});
     } catch (e) {
       if (mounted) showError(context, e);
-    }
-  }
-
-  Future<void> _editRent(Json settings) async {
-    final ctl = TextEditingController(text: settings['monthly_rent'] as String? ?? '');
-    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-      title: const Text('Monthly rent'),
-      content: TextField(controller: ctl, keyboardType: TextInputType.number, decoration: const InputDecoration(prefixText: '₹ ')),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
-      ],
-    ));
-    if (ok == true) {
-      try {
-        await api.put('/api/settings', {'monthly_rent': ctl.text.trim()});
-      } catch (e) {
-        if (mounted) showError(context, e);
-      }
     }
   }
 
@@ -86,8 +64,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: Live<(List<Json>, Json)>(load: _load, builder: (context, data) {
-        final (people, settings) = data;
+      body: Live<List<Json>>(load: _load, builder: (context, people) {
         return PageBody(maxWidth: 640, children: [
           Card(child: Column(children: [
             ListTile(
@@ -95,12 +72,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('Income shares (fair split)'),
               subtitle: Text(people.map((p) => '${p['name']} ${((asNum(p['share']) ?? 0) * 100).round()}%').join(' · ')),
               onTap: () => _editShares(people),
-            ),
-            ListTile(
-              leading: const Icon(Icons.home_outlined),
-              title: const Text('Monthly rent'),
-              subtitle: Text(money(asNum(settings['monthly_rent']))),
-              onTap: () => _editRent(settings),
             ),
           ])),
           Card(child: Column(children: [

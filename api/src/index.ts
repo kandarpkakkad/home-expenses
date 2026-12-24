@@ -3,6 +3,7 @@ import { BadRequest, cleanBody, RESOURCES } from "./resources";
 import { buildSummary } from "./summary";
 import { describe } from "./activity";
 import { notifyOthers } from "./push";
+import { agreementOf, dueFor, loadTerms, runReminders, syncHelperSchedule, syncRentSchedule, todayIST, type Term } from "./schedule";
 
 export interface Env {
   DB: D1Database;
@@ -34,9 +35,23 @@ async function body(req: Request): Promise<unknown> {
 
 type Row = Record<string, unknown>;
 
+/** A rent period must have a sensible range and not overlap another period. */
+async function checkTerm(db: D1Database, t: Row, id: number | null) {
+  const start = String(t.start_date), end = String(t.end_date), due = Number(t.due_day);
+  if (start > end) throw new BadRequest("The end date must be after the start date");
+  if (!(due >= 1 && due <= 28)) throw new BadRequest("Pay-by day must be between 1 and 28");
+  const clash = await db.prepare(`SELECT start_date, end_date FROM rent_terms WHERE id != ? AND start_date <= ? AND end_date >= ?`)
+    .bind(id ?? -1, end, start).first<Term>();
+  if (clash) throw new BadRequest(`Overlaps the rent period ${clash.start_date} – ${clash.end_date}`);
+}
+
 /** Log a change to the activity feed and push it to the other person's devices. */
 async function record(req: Request, env: Env, ctx: ExecutionContext, claims: TokenClaims,
                       action: "added" | "updated" | "deleted", resource: string, before: Row | null, after: Row | null) {
+  if (resource === "rent_terms" || resource === "helpers") {
+    await syncRentSchedule(env.DB);
+    await syncHelperSchedule(env.DB);
+  }
   const summary = describe(claims.name, action, resource, before, after);
   if (!summary) return;
   const id = (after ?? before)?.id ?? null;
@@ -84,7 +99,7 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
     const lastRead = read?.last_read_id ?? 0;
     const [items, unread] = await env.DB.batch([
       env.DB.prepare(`SELECT id, actor, action, resource, record_id, summary, created_at FROM activity ORDER BY id DESC LIMIT ?`).bind(limit),
-      env.DB.prepare(`SELECT COUNT(*) n FROM activity WHERE id > ? AND user_id != ?`).bind(lastRead, claims.sub),
+      env.DB.prepare(`SELECT COUNT(*) n FROM activity WHERE id > ? AND (user_id IS NULL OR user_id != ?)`).bind(lastRead, claims.sub),
     ]);
     return json({ items: items.results, unread: (unread.results[0] as { n: number }).n, lastReadId: lastRead });
   }
@@ -128,19 +143,14 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
     }
   }
 
-  if (path[0] === "settings") {
-    if (method === "GET") {
-      const { results } = await env.DB.prepare(`SELECT key, value FROM settings`).all<{ key: string; value: string }>();
-      return json(Object.fromEntries(results.map((r) => [r.key, r.value])));
-    }
-    if (method === "PUT") {
-      const b = (await body(req)) as Record<string, unknown>;
-      const allowed = ["monthly_rent", "agreement_start", "agreement_end"];
-      const entries = Object.entries(b).filter(([k]) => allowed.includes(k));
-      await env.DB.batch(entries.map(([k, v]) =>
-        env.DB.prepare(`INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(k, String(v))));
-      return json({ ok: true });
-    }
+  // The rental agreement (from rent_terms) and what's due this month
+  if (path[0] === "agreement" && method === "GET") {
+    const terms = await loadTerms(env.DB);
+    return json({ ...(agreementOf(terms) ?? { start: null, end: null, months: [] }), terms });
+  }
+  if (path[0] === "due" && method === "GET") {
+    const month = new URL(req.url).searchParams.get("month") ?? todayIST().slice(0, 7);
+    return json(await dueFor(env.DB, month));
   }
 
   // ---- generic CRUD: /api/<resource>[/<id>] ----
@@ -162,6 +172,7 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
     }
     if (method === "POST" && id === null) {
       const data = cleanBody(res, await body(req), true);
+      if (path[0] === "rent_terms") await checkTerm(env.DB, data, null);
       const cols = Object.keys(data);
       const row = await env.DB.prepare(`INSERT INTO ${res.table} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")}) RETURNING *`)
         .bind(...cols.map((c) => data[c])).first<Row>();
@@ -174,6 +185,7 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
       if (!cols.length) throw new BadRequest("Nothing to update");
       const before = await env.DB.prepare(`SELECT * FROM ${res.table} WHERE id = ?`).bind(id).first<Row>();
       if (!before) return fail(404, "Not found");
+      if (path[0] === "rent_terms") await checkTerm(env.DB, { ...before, ...data }, id);
       const row = await env.DB.prepare(`UPDATE ${res.table} SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ? RETURNING *`)
         .bind(...cols.map((c) => data[c]), id).first<Row>();
       if (row) await record(req, env, ctx, claims, "updated", path[0], before, row);
@@ -182,6 +194,10 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
     if (method === "DELETE" && id !== null) {
       const before = await env.DB.prepare(`SELECT * FROM ${res.table} WHERE id = ?`).bind(id).first<Row>();
       if (!before) return fail(404, "Not found");
+      if (path[0] === "rent_terms") {
+        const n = await env.DB.prepare(`SELECT COUNT(*) n FROM rent_terms`).first<{ n: number }>();
+        if ((n?.n ?? 0) <= 1) throw new BadRequest("The agreement needs at least one rent period");
+      }
       await env.DB.prepare(`DELETE FROM ${res.table} WHERE id = ?`).bind(id).run();
       await record(req, env, ctx, claims, "deleted", path[0], before, null);
       return json({ ok: true });
@@ -205,5 +221,9 @@ export default {
       console.error(e);
       return fail(500, "Something went wrong");
     }
+  },
+  // Daily at 09:00 IST (cron in wrangler.jsonc): payment reminders
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(runReminders(env.DB, env.FCM_SERVICE_ACCOUNT, new Date(event.scheduledTime)).then((r) => console.log("reminders", JSON.stringify(r))));
   },
 } satisfies ExportedHandler<Env>;

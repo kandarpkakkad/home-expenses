@@ -68,6 +68,11 @@ class _EditSheetState extends State<_EditSheet> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
+    final missing = widget.fields.where((f) => f.type == FieldType.date && f.required && _values[f.name] == null).map((f) => f.label);
+    if (missing.isNotEmpty) {
+      showError(context, 'Please pick: ${missing.join(', ')}');
+      return;
+    }
     final body = <String, dynamic>{};
     for (final f in widget.fields) {
       if (f.type == FieldType.text || f.type == FieldType.money) {
@@ -139,7 +144,7 @@ class _EditSheetState extends State<_EditSheet> {
       case FieldType.choice:
       case FieldType.month:
         final opts = f.type == FieldType.month ? agreementMonths() : f.options;
-        final cur = _values[f.name] as String?;
+        final cur = _values[f.name]?.toString();
         final items = [...opts, if (cur != null && !opts.contains(cur)) cur];
         return DropdownButtonFormField<String>(
           initialValue: cur,
@@ -204,3 +209,7 @@ class _EditSheetState extends State<_EditSheet> {
     );
   }
 }
+
+/// Days 1–28 for "pay by" dropdowns (28 so it exists in every month).
+final dueDays = [for (var d = 1; d <= 28; d++) '$d'];
+String ordinal(int d) => '$d${(d % 100 >= 11 && d % 100 <= 13) ? 'th' : const {1: 'st', 2: 'nd', 3: 'rd'}[d % 10] ?? 'th'}';

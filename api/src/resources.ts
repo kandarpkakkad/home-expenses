@@ -12,6 +12,12 @@ export interface Resource {
 }
 
 export const RESOURCES: Record<string, Resource> = {
+  rent_terms: {
+    table: "rent_terms",
+    columns: { start_date: "date", end_date: "date", monthly_rent: "int", due_day: "int", notes: "text" },
+    required: ["start_date", "end_date", "monthly_rent", "due_day"],
+    orderBy: "start_date",
+  },
   setup_items: {
     table: "setup_items",
     columns: { item: "text", status: "text", cost: "int", details: "text", category: "text", priority: "text", bought_by: "text", notes: "text" },
@@ -40,7 +46,7 @@ export const RESOURCES: Record<string, Resource> = {
   },
   helpers: {
     table: "helpers",
-    columns: { role: "text", name: "text", monthly_pay: "int", start_date: "date", notes: "text" },
+    columns: { role: "text", name: "text", monthly_pay: "int", due_day: "int", start_date: "date", notes: "text" },
     required: ["role"],
     orderBy: "id",
   },

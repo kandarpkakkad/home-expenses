@@ -9,14 +9,15 @@ const SECTION: Record<string, string> = {
   household_expenses: "Household",
   helpers: "Helpers",
   helper_payments: "Helper pay",
+  rent_terms: "Rent agreement",
 };
 
-const MONEY = new Set(["cost", "amount", "amount_paid", "amount_due", "monthly_pay"]);
+const MONEY = new Set(["cost", "amount", "amount_paid", "amount_due", "monthly_pay", "monthly_rent"]);
 const LABEL: Record<string, string> = {
   cost: "cost", amount: "amount", amount_paid: "amount paid", amount_due: "amount due", monthly_pay: "monthly pay",
   status: "status", paid_by: "paid by", bought_by: "bought by", paid_on: "paid on", item: "name", category: "category",
   details: "details", notes: "notes", priority: "priority", kind: "bill", month: "month", date: "date", role: "role",
-  name: "name", from_date: "from", to_date: "to", type: "type", refundable: "refundable", start_date: "start date",
+  name: "name", from_date: "from", to_date: "to", monthly_rent: "rent", due_day: "pay-by day", end_date: "end", type: "type", refundable: "refundable", start_date: "start date",
 };
 
 const rupees = (v: unknown) => (v == null || v === "" ? "–" : `₹${Number(v).toLocaleString("en-IN")}`);
@@ -34,6 +35,7 @@ function label(resource: string, r: Row): string {
     case "household_expenses": return `${r.item} (${monthName(r.month)})`;
     case "helper_payments": return `${r.role} pay for ${monthName(r.month)}`;
     case "helpers": return String(r.role);
+    case "rent_terms": return `rent period ${r.start_date} – ${r.end_date}`;
     default: return String(r.item ?? `#${r.id}`);
   }
 }

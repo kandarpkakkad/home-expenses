@@ -69,8 +69,8 @@ def insert(table, row):
 
 # ---- settings ----
 rent = read("'Home rental'!B1:B1")
-out.append(f"INSERT INTO settings VALUES ('monthly_rent', {sql(str(money(rent[0][0]) if rent and rent[0] else ''))});")
-out.append("INSERT INTO settings VALUES ('agreement_start', '2026-01-01'), ('agreement_end', '2026-12-31');")
+out.append("DELETE FROM rent_terms;")
+out.append(f"INSERT INTO rent_terms (start_date, end_date, monthly_rent, due_day) VALUES ('2026-01-01', '2026-12-31', {money(rent[0][0]) if rent and rent[0] else 25000}, 5);")
 
 # ---- setup items ----
 for r in read("'Setup (one-time)'!A7:H500"):

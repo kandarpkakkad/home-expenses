@@ -1,11 +1,11 @@
 {
-    "name": "home_expenses",
-    "short_name": "home_expenses",
+    "name": "Home expenses",
+    "short_name": "Home expenses",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#2F6DB5",
+    "theme_color": "#2F6DB5",
+    "description": "Shared expenses for our home: setup, rent, bills, groceries and helpers. Who paid, and who owes whom.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

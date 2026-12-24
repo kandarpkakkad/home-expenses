@@ -2,8 +2,11 @@
 // - Setup counts everything priced; "spent" = ORDERED or RECEIVED.
 // - Rent and helper pay count only once PAID or PARTIALLY PAID; one-time rental items count in full.
 // - Bills and household expenses count as entered.
+// - "due" lists unpaid rent / helper pay for the current month with due dates.
 // - The fair split leaves out the refundable deposit and compares each person's
 //   "paid + to pay" with their income share of the total.
+
+import { agreementOf, dueFor, loadTerms, todayIST } from "./schedule";
 
 const PAID = `('PAID','PARTIALLY PAID')`;
 
@@ -20,17 +23,6 @@ function byMonth(rows: Row[]): Record<string, number> {
   for (const r of rows) if (r.m) out[String(r.m)] = num(r.v);
   return out;
 }
-function monthsBetween(start: string, end: string): string[] {
-  const out: string[] = [];
-  let [y, m] = start.split("-").map(Number);
-  const [ey, em] = end.split("-").map(Number);
-  while (y < ey || (y === ey && m <= em)) {
-    out.push(`${y}-${String(m).padStart(2, "0")}`);
-    if (++m > 12) { m = 1; y++; }
-  }
-  return out;
-}
-
 export async function buildSummary(db: D1Database) {
   const q = (sql: string) => db.prepare(sql);
   const res = await db.batch([
@@ -108,13 +100,16 @@ export async function buildSummary(db: D1Database) {
   } else settlement = { status: "settled" };
 
   const rent = byMonth(rows(15)), billsM = byMonth(rows(16)), houseM = byMonth(rows(17)), helpM = byMonth(rows(18));
-  const months = monthsBetween((settings.agreement_start ?? "2026-12").slice(0, 7), (settings.agreement_end ?? "2027-11").slice(0, 7))
+  const agreement = agreementOf(await loadTerms(db));
+  const months = (agreement?.months ?? [])
     .map((m) => {
       const r = { month: m, rent: rent[m] ?? 0, bills: billsM[m] ?? 0, household: houseM[m] ?? 0, helpers: helpM[m] ?? 0 };
       return { ...r, total: r.rent + r.bills + r.household + r.helpers };
     });
 
   return {
+    agreement: agreement && { start: agreement.start, end: agreement.end },
+    due: await dueFor(db, todayIST().slice(0, 7)),
     expenses,
     grandTotal: grand.total,
     grandPaid: grand.paid,

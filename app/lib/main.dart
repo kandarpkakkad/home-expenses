@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'format.dart';
 import 'push.dart';
 import 'screens/activity.dart';
 import 'screens/bills.dart';
@@ -120,11 +121,23 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _index = 0;
   int _unread = 0;
   Timer? _poll;
+  bool _ready = false;
+
+  /// Agreement dates drive every month picker; reload them whenever something changes.
+  Future<void> _loadAgreement() async {
+    try {
+      final a = await api.get('/api/agreement') as Json;
+      setAgreementMonths(((a['months'] as List?) ?? const []).cast<String>());
+    } catch (_) {}
+    if (mounted) setState(() => _ready = true);
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _loadAgreement();
+    api.changes.addListener(_loadAgreement);
     _refreshUnread();
     _poll = Timer.periodic(const Duration(seconds: 60), (_) => _refreshUnread());
     _maybeStartPush();
@@ -133,6 +146,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    api.changes.removeListener(_loadAgreement);
     _poll?.cancel();
     super.dispose();
   }
@@ -177,6 +191,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       onPressed: () => _open(ActivityScreen(onRead: () => setState(() => _unread = 0))),
       icon: Badge(isLabelVisible: _unread > 0, label: Text('$_unread'), child: const Icon(Icons.notifications_outlined)),
     );
+    if (!_ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final body = IndexedStack(index: _index, children: [for (final d in _dests) d.page]);
     return Scaffold(
       appBar: AppBar(
