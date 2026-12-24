@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../format.dart';
 import '../live.dart';
+import '../password_field.dart';
 import '../push.dart';
 import '../version.dart';
 
@@ -44,8 +45,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
       title: const Text('Change password'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: cur, obscureText: true, decoration: const InputDecoration(labelText: 'Current password')),
-        TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'New password (8+ characters)')),
+        PasswordField(controller: cur, label: 'Current password', textInputAction: TextInputAction.next),
+        const SizedBox(height: 12),
+        PasswordField(controller: next, label: 'New password (8+ characters)'),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),

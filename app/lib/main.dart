@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'format.dart';
+import 'password_field.dart';
 import 'push.dart';
 import 'screens/activity.dart';
 import 'screens/bills.dart';
@@ -81,8 +82,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 24),
                 TextField(controller: _user, decoration: const InputDecoration(labelText: 'Username'), autofillHints: const [AutofillHints.username], textInputAction: TextInputAction.next),
                 const SizedBox(height: 12),
-                TextField(controller: _pass, obscureText: true, decoration: const InputDecoration(labelText: 'Password'),
-                    autofillHints: const [AutofillHints.password], onSubmitted: (_) => _login()),
+                PasswordField(controller: _pass, label: 'Password', autofillHints: const [AutofillHints.password], onSubmitted: (_) => _login()),
                 if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
                 const SizedBox(height: 20),
                 FilledButton(onPressed: _busy ? null : _login, child: Padding(padding: const EdgeInsets.all(12), child: Text(_busy ? 'Signing in…' : 'Sign in'))),
