@@ -143,6 +143,19 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
     }
   }
 
+  // Kept for older app versions (their Rent screen reads monthly_rent from here).
+  if (path[0] === "settings" && method === "GET") {
+    const { results } = await env.DB.prepare(`SELECT key, value FROM settings`).all<{ key: string; value: string }>();
+    const terms = await loadTerms(env.DB);
+    const ag = agreementOf(terms);
+    const current = terms.find((t) => t.start_date <= todayIST() && todayIST() <= t.end_date) ?? terms[0];
+    return json({
+      ...Object.fromEntries(results.map((r) => [r.key, r.value])),
+      ...(current ? { monthly_rent: String(current.monthly_rent) } : {}),
+      ...(ag ? { agreement_start: ag.start, agreement_end: ag.end } : {}),
+    });
+  }
+
   // The rental agreement (from rent_terms) and what's due this month
   if (path[0] === "agreement" && method === "GET") {
     const terms = await loadTerms(env.DB);

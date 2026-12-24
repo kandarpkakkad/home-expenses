@@ -144,27 +144,30 @@ class _SpentPie extends StatelessWidget {
     final rows = (s['expenses'] as List).cast<Json>().where((r) => (asNum(r['paid']) ?? 0) > 0).toList();
     final total = rows.fold<num>(0, (a, r) => a + asNum(r['paid'])!);
     if (total == 0) return const SizedBox(height: 120, child: Center(child: Text('Nothing paid yet')));
-    return SizedBox(
-      height: 220,
-      child: Row(children: [
-        Expanded(
-          child: PieChart(PieChartData(sectionsSpace: 2, centerSpaceRadius: 0, sections: [
-            for (final r in rows)
-              PieChartSectionData(
-                value: asNum(r['paid'])!.toDouble(),
-                color: typeColors[r['key']],
-                radius: 95,
-                title: '${(asNum(r['paid'])! / total * 100).round()}%',
-                titleStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
-              ),
-          ])),
-        ),
-        const SizedBox(width: 12),
-        Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final r in rows) _Legend(color: typeColors[r['key']]!, label: '${r['label']}  ${money(asNum(r['paid']))}'),
-        ]),
-      ]),
-    );
+    return LayoutBuilder(builder: (context, box) {
+      final narrow = box.maxWidth < 480;
+      final radius = narrow ? math.min(box.maxWidth / 2 - 8, 100.0) : 95.0;
+      final pie = SizedBox(
+        width: radius * 2 + 8,
+        height: radius * 2 + 8,
+        child: PieChart(PieChartData(sectionsSpace: 2, centerSpaceRadius: 0, sections: [
+          for (final r in rows)
+            PieChartSectionData(
+              value: asNum(r['paid'])!.toDouble(),
+              color: typeColors[r['key']],
+              radius: radius,
+              title: '${(asNum(r['paid'])! / total * 100).round()}%',
+              titleStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
+            ),
+        ])),
+      );
+      final legend = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final r in rows) _Legend(color: typeColors[r['key']]!, label: '${r['label']}  ${money(asNum(r['paid']))}'),
+      ]);
+      return narrow
+          ? Column(children: [Center(child: pie), const SizedBox(height: 12), legend])
+          : Row(mainAxisAlignment: MainAxisAlignment.center, children: [pie, const SizedBox(width: 24), Flexible(child: legend)]);
+    });
   }
 }
 
@@ -326,16 +329,39 @@ Widget _cell(String t, [TextStyle? style, bool left = false]) => Padding(
       ),
     );
 
-class _MonthlyChart extends StatelessWidget {
+class _MonthlyChart extends StatefulWidget {
   const _MonthlyChart(this.s);
   final Json s;
+  @override
+  State<_MonthlyChart> createState() => _MonthlyChartState();
+}
+
+class _MonthlyChartState extends State<_MonthlyChart> {
   static const keys = ['rent', 'bills', 'household', 'helpers'];
   static const names = {'rent': 'Rent', 'bills': 'Bills', 'household': 'Household', 'helpers': 'Helpers'};
+  int? _start; // index of the first month shown
   @override
   Widget build(BuildContext context) {
-    final months = (s['monthly'] as List).cast<Json>();
-    final maxY = months.fold<double>(0, (a, m) => math.max(a, asNum(m['total'])!.toDouble()));
+    final all = (widget.s['monthly'] as List).cast<Json>();
+    final size = math.min(MediaQuery.of(context).size.width < 700 ? 3 : 6, math.max(all.length, 1));
+    final lastStart = math.max(0, all.length - size);
+    // open on the window that contains this month
+    _start ??= () {
+      final i = all.indexWhere((m) => m['month'] == ym(DateTime.now()));
+      return (i < 0 ? 0 : i - (i % size)).clamp(0, lastStart);
+    }();
+    final start = _start!.clamp(0, lastStart);
+    final months = all.sublist(start, math.min(start + size, all.length));
+    final maxY = all.fold<double>(0, (a, m) => math.max(a, asNum(m['total'])!.toDouble())); // same scale on every page
+    if (all.isEmpty) return const Text('No months in the agreement');
     return Column(children: [
+      Row(children: [
+        IconButton(onPressed: start > 0 ? () => setState(() => _start = math.max(0, start - size)) : null, icon: const Icon(Icons.chevron_left)),
+        Expanded(child: Text(
+          '${monthLabel(months.first['month'] as String)} – ${monthLabel(months.last['month'] as String)}',
+          textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600))),
+        IconButton(onPressed: start < lastStart ? () => setState(() => _start = math.min(lastStart, start + size)) : null, icon: const Icon(Icons.chevron_right)),
+      ]),
       SizedBox(
         height: 240,
         child: BarChart(BarChartData(
@@ -367,7 +393,7 @@ class _MonthlyChart extends StatelessWidget {
                   if (v > 0) stack.add(BarChartRodStackItem(y, y + v, typeColors[k]!));
                   y += v;
                 }
-                return BarChartGroupData(x: i, barRods: [BarChartRodData(toY: y, width: 16, rodStackItems: stack, color: Colors.transparent, borderRadius: BorderRadius.circular(3))]);
+                return BarChartGroupData(x: i, barRods: [BarChartRodData(toY: y, width: size <= 3 ? 40 : 24, rodStackItems: stack, color: Colors.transparent, borderRadius: BorderRadius.circular(3))]);
               }(),
           ],
         )),
