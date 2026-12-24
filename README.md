@@ -78,7 +78,7 @@ cd .. && cp app/config/prod.example.json app/config/prod.json   # set API_URL (+
 ./build.sh deploy
 ```
 
-For push, create a free Firebase project, add a Web app and an Android app
+For push, follow **[docs/FIREBASE_PUSH_SETUP.md](docs/FIREBASE_PUSH_SETUP.md)**. In short: create a free Firebase project, add a Web app and an Android app
 (`com.kandarp.home_expenses`), copy their config and the Web Push (VAPID) key into
 `app/config/prod.json`, and store a service-account key as the Worker secret
 `FCM_SERVICE_ACCOUNT` (`npx wrangler secret put FCM_SERVICE_ACCOUNT < key.json`).
