@@ -42,11 +42,15 @@ Future<String> startPush({void Function(String text)? onForegroundMessage}) asyn
     // ignore: deprecated_member_use
     final token = await m.getToken(vapidKey: kIsWeb ? _vapidKey : null);
     if (token == null) return "Couldn't get a notification token";
+    api.deviceToken = token;
     await api.postQuiet('/api/push', {'token': token, 'platform': kIsWeb ? 'web' : 'android'});
     if (!_started) {
       _started = true;
       // ignore: deprecated_member_use
-      m.onTokenRefresh.listen((t) => api.postQuiet('/api/push', {'token': t, 'platform': kIsWeb ? 'web' : 'android'}));
+      m.onTokenRefresh.listen((t) {
+        api.deviceToken = t;
+        api.postQuiet('/api/push', {'token': t, 'platform': kIsWeb ? 'web' : 'android'});
+      });
       FirebaseMessaging.onMessage.listen((msg) {
         final text = msg.notification?.body;
         if (text != null) onForegroundMessage?.call(text);

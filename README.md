@@ -74,6 +74,12 @@ Firebase / Turnstile ids live in `app/config/prod.json`, which is gitignored; CI
 - "Who owes whom" is one **running balance** per home (and one for family expenses); **Settle up**
   records a repayment and the balance starts fresh from there.
 
+### Filters
+
+- **Setup** filters by status, category, priority, bought by and price, with search and sorting
+  (priority groups, name, cost). **Household / family expenses** filter by category and paid by, for a
+  month, a financial year or all time. Several values per filter; counts show what each choice leaves.
+
 ### Rent and reminders
 
 - The rent agreement is a list of **rent periods** (dates, monthly rent, pay-by day). Extending the
@@ -85,6 +91,8 @@ Firebase / Turnstile ids live in `app/config/prod.json`, which is gitignored; CI
   reminder per home (activity feed + push to that home's members). Owned homes keep helper months rolling. The Summary shows *Due this month*.
 
 ### Notifications
+
+- A change notifies every device of the home's members – your own other devices too – except the device it was made on.
 
 Every change goes to the family's activity feed (🔔 with an unread count) and, with Firebase
 configured, as a push to the other members' phones and browsers.

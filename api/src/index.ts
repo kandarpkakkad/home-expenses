@@ -2,7 +2,7 @@ import { verifyToken, type TokenClaims } from "./auth";
 import { BadRequest, cleanBody, RESOURCES } from "./resources";
 import { buildFamilySummary, buildSummary } from "./summary";
 import { describe } from "./activity";
-import { notifyOthers } from "./push";
+import { notifyFamily, notifyOthers } from "./push";
 import { agreementOf, dueFor, loadTerms, monthsBetween, monthsOrRecent, rentalsWithCycles, runReminders, syncHelperSchedule, syncRentSchedule, todayIST, type Term } from "./schedule";
 import { accountRoutes, currentFamily, HttpError, publicRoutes, type FamilyEnv, type FamilyRef } from "./family";
 import { adminRoutes } from "./admin";
@@ -17,7 +17,7 @@ export interface Env extends FamilyEnv {
 const CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization,Content-Type,X-Home",
+  "Access-Control-Allow-Headers": "Authorization,Content-Type,X-Home,X-Device",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -100,13 +100,12 @@ async function record(req: Request, env: Env, ctx: ExecutionContext, claims: Tok
   await env.DB.prepare(`INSERT INTO activity (family_id, home_id, user_id, actor, action, resource, record_id, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(fam, home, claims.sub, claims.name, action, resource, id, home == null ? `${summary} (family)` : summary).run();
   const link = new URL(req.url).origin + "/";
+  const device = req.headers.get("X-Device"); // this device's push token: it isn't told about its own change
   if (home != null) {
-    ctx.waitUntil(notifyOthers(env.DB, env.FCM_SERVICE_ACCOUNT, home, claims.sub, "Home expenses", summary, link).catch((e) => console.error("push failed", e)));
+    ctx.waitUntil(notifyOthers(env.DB, env.FCM_SERVICE_ACCOUNT, home, device, "Home expenses", summary, link).catch((e) => console.error("push failed", e)));
   } else {
     // family-level entry: tell every home
-    const { results } = await env.DB.prepare(`SELECT id FROM homes WHERE family_id = ?`).bind(fam).all<{ id: number }>();
-    ctx.waitUntil(Promise.all(results.map((h) => notifyOthers(env.DB, env.FCM_SERVICE_ACCOUNT, h.id, claims.sub, "Family expenses", summary, link)))
-      .catch((e) => console.error("push failed", e)));
+    ctx.waitUntil(notifyFamily(env.DB, env.FCM_SERVICE_ACCOUNT, fam, device, "Family expenses", summary, link).catch((e) => console.error("push failed", e)));
   }
 }
 

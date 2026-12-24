@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../edit_sheet.dart';
+import '../filters.dart';
 import '../format.dart';
 import '../rentals.dart';
 import '../live.dart';
@@ -25,13 +26,24 @@ class SetupScreen extends StatefulWidget {
   State<SetupScreen> createState() => _SetupScreenState();
 }
 
+/// What Setup can be filtered by.
+final setupFacets = [
+  Facet('status', 'Status', (i) => i['status'] as String?, order: setupStatuses),
+  Facet('category', 'Category', (i) => i['category'] as String?),
+  Facet('priority', 'Priority', (i) => i['priority'] as String?, order: const ['Must have', 'Optional']),
+  Facet('bought_by', 'Bought by', (i) => i['bought_by'] as String?),
+  Facet('price', 'Price', (i) => (asNum(i['cost']) ?? 0) > 0 ? 'Has a price' : 'No price yet', order: const ['Has a price', 'No price yet']),
+];
+const _setupSorts = {'priority': 'Priority groups', 'name': 'Name A–Z', 'cost_desc': 'Cost: high → low', 'cost_asc': 'Cost: low → high'};
+String _setupText(Json i) => '${i['item']} ${i['details'] ?? ''} ${i['category'] ?? ''} ${i['notes'] ?? ''} ${i['bought_by'] ?? ''}';
+num _cost(Json i) => asNum(i['cost']) ?? 0;
+
 class _SetupScreenState extends State<SetupScreen> {
-  String? _status;
+  final _filters = Filters();
   String _home = 'current'; // 'current', a home id, 'all' or 'none'
 
   /// The home whose setup list is shown ('current' follows whichever home is current).
   String get _homeParam => _home == 'current' ? (currentRentalId == null ? 'all' : '$currentRentalId') : _home;
-  String _query = '';
 
   Future<List<Json>> _load() async {
     final h = _homeParam;
@@ -50,9 +62,13 @@ class _SetupScreenState extends State<SetupScreen> {
         final got = items.where((i) => ['ORDERED', 'RECEIVED', 'ALREADY HAVE'].contains(i['status'])).length;
         final total = items.fold<num>(0, (a, i) => a + (asNum(i['cost']) ?? 0));
         final spent = items.where((i) => ['ORDERED', 'RECEIVED'].contains(i['status'])).fold<num>(0, (a, i) => a + (asNum(i['cost']) ?? 0));
-        final shown = items.where((i) =>
-            (_status == null || i['status'] == _status) &&
-            (_query.isEmpty || '${i['item']} ${i['details'] ?? ''} ${i['category'] ?? ''}'.toLowerCase().contains(_query.toLowerCase()))).toList();
+        final shown = _filters.apply(items, setupFacets, _setupText);
+        final sort = _filters.sort ?? 'priority';
+        if (sort == 'name') shown.sort((a, b) => '${a['item']}'.toLowerCase().compareTo('${b['item']}'.toLowerCase()));
+        if (sort == 'cost_desc') shown.sort((a, b) => _cost(b).compareTo(_cost(a)));
+        if (sort == 'cost_asc') shown.sort((a, b) => _cost(a).compareTo(_cost(b)));
+        // quick status chips count what each status would show with the other filters
+        final forStatus = _filters.apply(items, setupFacets, _setupText, except: 'status');
         return PageBody(children: [
           if (rentals.length > 1 || _home != 'current')
             Padding(
@@ -83,31 +99,38 @@ class _SetupScreenState extends State<SetupScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          TextField(
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search items', isDense: true, border: OutlineInputBorder()),
-            onChanged: (v) => setState(() => _query = v),
+          FilterBar(
+            filters: _filters, facets: setupFacets, rows: items, shown: shown, searchText: _setupText,
+            hint: 'Search items', sorts: _setupSorts, total: (r) => r.fold<num>(0, (a, i) => a + _cost(i)),
+            onChanged: () => setState(() {}),
           ),
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
-              Padding(padding: EdgeInsets.zero, child: ChoiceChip(label: Text('All (${items.length})'), selected: _status == null, onSelected: (_) => setState(() => _status = null))),
+              ChoiceChip(label: Text('All (${forStatus.length})'), selected: _filters.of('status').isEmpty,
+                  onSelected: (_) => setState(() => _filters.selected.remove('status'))),
               for (final s in setupStatuses)
-                ChoiceChip(
-                  label: Text('$s (${items.where((i) => i['status'] == s).length})'),
-                  selected: _status == s,
+                FilterChip(
+                  label: Text('$s (${forStatus.where((i) => i['status'] == s).length})'),
+                  selected: _filters.of('status').contains(s),
                   selectedColor: statusColors(s).bg,
-                  onSelected: (_) => setState(() => _status = _status == s ? null : s),
+                  onSelected: (_) => setState(() => _filters.toggle('status', s)),
                 ),
           ]),
           const SizedBox(height: 8),
-          if (shown.isEmpty) const Card(margin: EdgeInsets.zero, child: Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Nothing here')))),
+          if (shown.isEmpty)
+            Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.all(24), child: Center(child: Column(children: [
+              Text(items.isEmpty ? 'Nothing here yet' : 'No items match these filters'),
+              if (_filters.isActive) TextButton(onPressed: () => setState(_filters.clear), child: const Text('Clear filters')),
+            ])))),
           // Must have first, then Optional, then anything without a priority; A–Z inside each group.
-          for (final (label, group) in _byPriority(shown))
+          // Any other sort shows one list in that order.
+          for (final (label, group) in sort == 'priority' ? _byPriority(shown) : [if (shown.isNotEmpty) (_setupSorts[sort]!, shown)])
             Card(
               margin: const EdgeInsets.only(top: 10),
               clipBehavior: Clip.antiAlias,
               // tap the header to collapse / expand; remembered while the app is open
               child: ExpansionTile(
-                key: PageStorageKey('setup-group-$label'),
+                key: PageStorageKey('setup-group-$sort-$label'),
                 initiallyExpanded: true,
                 maintainState: true,
                 shape: const Border(),

@@ -230,7 +230,7 @@ export async function runReminders(db: D1Database, fcm: string | undefined, now 
     const ins = await db.prepare(`INSERT OR IGNORE INTO reminder_log (home_id, day, summary) VALUES (?, ?, ?)`).bind(home, today, summary).run();
     if (!ins.meta.changes) { out[home] = { sent: false, items: items.length, reason: "already sent today" }; continue; }
     await db.prepare(`INSERT INTO activity (family_id, home_id, user_id, actor, action, resource, summary) VALUES (?, ?, NULL, 'Reminder', 'reminder', 'reminders', ?)`).bind(fam, home, summary).run();
-    await notifyOthers(db, fcm, home, -1, items.length === 1 ? "Payment due" : `${items.length} payments due`, items.map(describeDue).join("\n"), "/");
+    await notifyOthers(db, fcm, home, null, items.length === 1 ? "Payment due" : `${items.length} payments due`, items.map(describeDue).join("\n"), "/");
     out[home] = { sent: true, items: items.length };
   }
   return out;

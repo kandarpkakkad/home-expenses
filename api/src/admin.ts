@@ -5,7 +5,7 @@
 import { randomToken, sha256Hex, type TokenClaims } from "./auth";
 import { appConfig, HttpError, LISTS, session, type FamilyEnv } from "./family";
 import { BadRequest } from "./resources";
-import { notifyOthers } from "./push";
+import { notifyFamily } from "./push";
 
 type Json = Record<string, unknown>;
 const body = async (req: Request) => { try { return (await req.json()) as Json; } catch { throw new BadRequest("Body must be JSON"); } };
@@ -131,7 +131,7 @@ export async function adminRoutes(req: Request, env: FamilyEnv & { FCM_SERVICE_A
       // tell the family (activity feed + push)
       await db.prepare(`INSERT INTO activity (family_id, user_id, actor, action, resource, record_id, summary) VALUES (?, NULL, 'Admin', 'updated', 'category_requests', ?, ?)`)
         .bind(r.family_id, r.id, summary).run();
-      ctx.waitUntil(notifyOthers(db, env.FCM_SERVICE_ACCOUNT, r.family_id, -1, "Home expenses", summary, url.origin + "/").catch(() => {}));
+      ctx.waitUntil(notifyFamily(db, env.FCM_SERVICE_ACCOUNT, r.family_id, null, "Home expenses", summary, url.origin + "/").catch(() => {}));
       return Response.json({ ok: true });
     }
   }

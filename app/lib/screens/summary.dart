@@ -50,6 +50,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
       load: () async {
         final s = await api.get('/api/summary?from=${_period.from}&to=${_period.to}') as Json;
         final fy = (s['yearStartMonth'] as int?) ?? 4;
+        appFyStart = fy;
         if (fy != _fyStart) {
           // the financial year starts in a different month than assumed: recompute the period
           WidgetsBinding.instance.addPostFrameCallback((_) => setState(() {

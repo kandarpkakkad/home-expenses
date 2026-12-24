@@ -14,6 +14,9 @@ const periodNames = {
   PeriodKind.home: 'Rental',
 };
 
+/// Month the financial year starts in (from the server's app config; April until the summary has loaded).
+int appFyStart = 4;
+
 class Period {
   const Period(this.kind, this.start, this.end, this.label, {this.homeId});
   final PeriodKind kind;

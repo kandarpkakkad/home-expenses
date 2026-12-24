@@ -33,11 +33,15 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
   return j.access_token;
 }
 
-/** Send `body` to every device of the home's members except `exceptUserId`. Dead tokens are removed. */
-export async function notifyOthers(db: D1Database, saJson: string | undefined, home: number, exceptUserId: number, title: string, body: string, link: string) {
+/**
+ * Send `body` to every device of the home's members – including the other devices of whoever made
+ * the change (add on the laptop → the phone hears about it) – except `exceptToken`, the device the
+ * change was made on (the app sends it as X-Device). Dead tokens are removed.
+ */
+export async function notifyOthers(db: D1Database, saJson: string | undefined, home: number, exceptToken: string | null, title: string, body: string, link: string) {
   if (!saJson) return;
-  const { results } = await db.prepare(`SELECT t.token FROM push_tokens t JOIN memberships m ON m.user_id = t.user_id
-      WHERE m.home_id = ? AND t.user_id != ?`).bind(home, exceptUserId).all<{ token: string }>();
+  const { results } = await db.prepare(`SELECT DISTINCT t.token FROM push_tokens t JOIN memberships m ON m.user_id = t.user_id
+      WHERE m.home_id = ? AND t.token IS NOT ?`).bind(home, exceptToken).all<{ token: string }>();
   if (!results.length) return;
   const sa = JSON.parse(saJson) as ServiceAccount;
   const auth = await accessToken(sa);
@@ -58,4 +62,10 @@ export async function notifyOthers(db: D1Database, saJson: string | undefined, h
       if (t.includes("UNREGISTERED") || t.includes("INVALID_ARGUMENT")) await db.prepare(`DELETE FROM push_tokens WHERE token = ?`).bind(token).run();
     }
   }));
+}
+
+/** The same, for every home of a family (family-level entries, admin decisions). */
+export async function notifyFamily(db: D1Database, saJson: string | undefined, fam: number, exceptToken: string | null, title: string, body: string, link: string) {
+  const { results } = await db.prepare(`SELECT id FROM homes WHERE family_id = ?`).bind(fam).all<{ id: number }>();
+  await Promise.all(results.map((h) => notifyOthers(db, saJson, h.id, exceptToken, title, body, link)));
 }

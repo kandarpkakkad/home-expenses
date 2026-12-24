@@ -25,6 +25,10 @@ class Api {
   String? _token;
   String? userName;
 
+  /// This device's push token (once notifications are on). Sent as X-Device so the server tells your
+  /// other devices – not this one – about a change you make here.
+  String? deviceToken;
+
   /// The family this session works in ({id, name, role}) and every family the person is in.
   Json? family;
   List<Json> families = const [];
@@ -180,6 +184,7 @@ class Api {
     req.headers['Content-Type'] = 'application/json';
     if (auth && _token != null) req.headers['Authorization'] = 'Bearer $_token';
     if (auth && viewing != null) req.headers['X-Home'] = viewing!;
+    if (auth && deviceToken != null) req.headers['X-Device'] = deviceToken!;
     if (body != null) req.body = jsonEncode(body);
     late http.Response res;
     try {
