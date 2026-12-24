@@ -18,7 +18,7 @@ class SummaryScreen extends StatelessWidget {
         final wide = MediaQuery.of(context).size.width > 900;
         final charts = [
           _Card(title: 'Spent so far, by expense type', child: _SpentPie(s)),
-          _Card(title: 'Share vs fair share', subtitle: 'Grey = fair-share limit · bar above it = over their share', child: _FairChart(s)),
+          _Card(title: 'Share vs fair share', subtitle: 'Black line = fair-share limit · red = over their share', child: _FairChart(s)),
         ];
         return PageBody(maxWidth: 1200, children: [
           _Settlement(s),
@@ -185,46 +185,74 @@ class _Legend extends StatelessWidget {
 class _FairChart extends StatelessWidget {
   const _FairChart(this.s);
   final Json s;
+
+  static const _within = Color(0xFF257DE0); // paid + to pay, inside the fair share
+  static const _over = Color(0xFFD9534F);   // the part above the fair share
+  static const _room = Color(0xFFDDDDDD);   // fair share not used yet
+  static const _limit = Color(0xFF222222);  // the threshold marker
+
   @override
   Widget build(BuildContext context) {
     final people = ((s['fairSplit'] as Json)['people'] as List).cast<Json>();
-    final maxY = people.fold<double>(1, (a, p) => math.max(a, math.max(asNum(p['committed'])!.toDouble(), asNum(p['fairShare'])!.toDouble()))) * 1.15;
-    return SizedBox(
-      height: 220,
-      child: BarChart(BarChartData(
-        maxY: maxY,
-        alignment: BarChartAlignment.spaceAround,
-        gridData: const FlGridData(drawVerticalLine: false),
-        borderData: FlBorderData(show: false),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(), rightTitles: const AxisTitles(),
-          leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 56, getTitlesWidget: (v, m) => Text(_k(v), style: const TextStyle(fontSize: 10)))),
-          bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, m) => Padding(
-            padding: const EdgeInsets.only(top: 4), child: Text(people[v.toInt()]['name'] as String, style: const TextStyle(fontSize: 12))))),
-        ),
-        barTouchData: BarTouchData(touchTooltipData: BarTouchTooltipData(
-          getTooltipColor: (_) => Colors.black87,
-          getTooltipItem: (g, gi, rod, ri) {
-            final p = people[gi];
-            return BarTooltipItem('${p['name']}\nPaid + to pay ${money(asNum(p['committed']))}\nFair share ${money(asNum(p['fairShare']))}',
-                const TextStyle(color: Colors.white, fontSize: 11));
-          },
+    final maxY = people.fold<double>(1, (a, p) => math.max(a, math.max(asNum(p['committed'])!.toDouble(), asNum(p['fairShare'])!.toDouble()))) * 1.18;
+    final t = maxY * 0.012; // marker thickness in chart units (~3 px)
+
+    BarChartRodData rod(Json p) {
+      final c = asNum(p['committed'])!.toDouble(), f = asNum(p['fairShare'])!.toDouble();
+      final stack = <BarChartRodStackItem>[
+        BarChartRodStackItem(0, math.min(c, f), _within),
+        if (c > f) BarChartRodStackItem(f, c, _over) else BarChartRodStackItem(c, f, _room),
+        // drawn last = on top: the fair-share threshold, visible even when the bar is taller
+        BarChartRodStackItem(f - t / 2, f + t / 2, _limit),
+      ];
+      return BarChartRodData(toY: math.max(c, f + t / 2), width: 64, rodStackItems: stack, color: Colors.transparent,
+          borderRadius: BorderRadius.zero);
+    }
+
+    return Column(children: [
+      SizedBox(
+        height: 220,
+        child: BarChart(BarChartData(
+          maxY: maxY,
+          alignment: BarChartAlignment.spaceAround,
+          gridData: const FlGridData(drawVerticalLine: false),
+          borderData: FlBorderData(show: false),
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(), rightTitles: const AxisTitles(),
+            leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 56, getTitlesWidget: (v, m) => Text(_k(v), style: const TextStyle(fontSize: 10)))),
+            bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 34, getTitlesWidget: (v, m) {
+              final p = people[v.toInt()];
+              return Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(p['name'] as String, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text('limit ${money(asNum(p['fairShare']))}', style: const TextStyle(fontSize: 10)),
+                ]),
+              );
+            })),
+          ),
+          barTouchData: BarTouchData(touchTooltipData: BarTouchTooltipData(
+            getTooltipColor: (_) => Colors.black87,
+            getTooltipItem: (g, gi, r, ri) {
+              final p = people[gi];
+              final over = asNum(p['over'])!;
+              return BarTooltipItem(
+                  '${p['name']}\nPaid + to pay ${money(asNum(p['committed']))}\nFair-share limit ${money(asNum(p['fairShare']))}\n'
+                  '${over >= 0 ? 'Over by ${money(over)}' : 'Room left ${money(-over)}'}',
+                  const TextStyle(color: Colors.white, fontSize: 11));
+            },
+          )),
+          barGroups: [for (var i = 0; i < people.length; i++) BarChartGroupData(x: i, barRods: [rod(people[i])])],
         )),
-        barGroups: [
-          for (var i = 0; i < people.length; i++)
-            BarChartGroupData(x: i, barRods: [
-              BarChartRodData(
-                toY: asNum(people[i]['committed'])!.toDouble(),
-                width: 56,
-                color: const Color(0xFF257DE0),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                // the grey "limit" behind each bar
-                backDrawRodData: BackgroundBarChartRodData(show: true, toY: asNum(people[i]['fairShare'])!.toDouble(), color: const Color(0xFFD5D5D5)),
-              ),
-            ]),
-        ],
-      )),
-    );
+      ),
+      const SizedBox(height: 8),
+      Wrap(spacing: 14, runSpacing: 4, children: [
+        const _Legend(color: _within, label: 'Within share'),
+        const _Legend(color: _over, label: 'Over share'),
+        const _Legend(color: _room, label: 'Share not used yet'),
+        _Legend(color: _limit, label: 'Fair-share limit (${people.map((p) => ((asNum(p['share']) ?? 0) * 10).round()).join(' : ')})'),
+      ]),
+    ]);
   }
 }
 
