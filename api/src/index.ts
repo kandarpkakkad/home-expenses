@@ -48,6 +48,19 @@ async function checkTerm(db: D1Database, t: Row, id: number | null) {
 /** Log a change to the activity feed and push it to the other person's devices. */
 async function record(req: Request, env: Env, ctx: ExecutionContext, claims: TokenClaims,
                       action: "added" | "updated" | "deleted", resource: string, before: Row | null, after: Row | null) {
+  // Helper payments are linked by role name: keep history when a helper is renamed or removed.
+  const UNTOUCHED = `status = 'TO PAY' AND amount_paid IS NULL AND paid_on IS NULL AND paid_by IS NULL AND notes IS NULL`;
+  if (resource === "helpers" && action === "updated" && before && after && before.role !== after.role) {
+    await env.DB.batch([
+      // drop empty rows already made under the new name for months the old name has
+      env.DB.prepare(`DELETE FROM helper_payments WHERE role = ? AND ${UNTOUCHED}
+        AND month IN (SELECT month FROM helper_payments WHERE role = ?)`).bind(after.role, before.role),
+      env.DB.prepare(`UPDATE OR IGNORE helper_payments SET role = ?, updated_at = datetime('now') WHERE role = ?`).bind(after.role, before.role),
+    ]);
+  }
+  if (resource === "helpers" && action === "deleted" && before) {
+    await env.DB.prepare(`DELETE FROM helper_payments WHERE role = ? AND ${UNTOUCHED}`).bind(before.role).run();
+  }
   if (resource === "rent_terms" || resource === "helpers") {
     await syncRentSchedule(env.DB);
     await syncHelperSchedule(env.DB);
