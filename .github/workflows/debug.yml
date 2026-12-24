@@ -1,0 +1,155 @@
+name: Debug build
+
+# Every push to main, every pull request, and on demand. This is the build you
+# install to try something out; it never touches the release key.
+#
+# Same shape as Little Loaf's debug.yml:
+# - a push to main bumps the patch version first (committed back with
+#   [skip ci]), so every debug APK has a higher version than the last;
+# - the APK is signed with the REAL debug keystore (restored from
+#   ANDROID_DEBUG_KEYSTORE_BASE64), never a random one, so each debug build
+#   installs over the previous one; the fingerprint is checked;
+# - docs-only pushes are skipped (no build, no version bump).
+#
+# The debug APK talks to the live API (app/config/prod.json).
+on:
+  push:
+    branches: [main]
+    paths-ignore: &not-code
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitignore'
+  pull_request:
+    branches: [main]
+    paths-ignore: *not-code
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Build at this exact version instead of bumping (e.g. 0.2.0)'
+        required: false
+
+concurrency:
+  group: debug-${{ github.ref }}
+  cancel-in-progress: true      # only the newest push is worth building
+
+jobs:
+  api:
+    name: API type-check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+
+  app:
+    name: App – analyze, test, debug APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # to push the version bump back to main
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A detached HEAD can't be pushed from; the branch is needed to commit the bump.
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - name: Version
+        id: version
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            V="${{ github.event.inputs.version }}"
+            echo "building at requested version $V"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            V="$(tool/bump_version.sh patch)"
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pubspec.yaml lib/version.dart
+            git commit -m "v$V [skip ci]"
+            # Another push may have landed meanwhile; the bump never conflicts with anything but another bump.
+            git pull --rebase --autostash
+            git push
+          else
+            # A pull request: read what is there, change nothing.
+            V="$(grep -E '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*//; s/\+.*//')"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+
+      - name: Dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+      # Without this the runner mints a random debug key per build, and an APK signed
+      # with a different key can't be installed over the previous one.
+      - name: Restore debug signing key
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_B64" ]; then
+            echo "::warning::ANDROID_DEBUG_KEYSTORE_BASE64 is not set – this APK is signed with a throwaway key and won't install over an earlier debug build."
+            echo "HAS_DEBUG_KEY=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "HAS_DEBUG_KEY=true" >> "$GITHUB_ENV"
+          echo "$DEBUG_KEYSTORE_B64" | base64 --decode > android/debug.keystore
+
+      - name: Build
+        run: flutter build apk --debug --split-per-abi --dart-define-from-file=config/prod.json
+
+      - name: Verify it is the expected debug key
+        if: ${{ env.HAS_DEBUG_KEY == 'true' }}
+        env:
+          EXPECTED: 078c6665476636c21db2c891bd88ac204e2089f9
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          GOT=$("$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk \
+                | grep -i 'SHA-1 digest' | head -1 | sed 's/.*: *//' | tr -d ' :' | tr 'A-Z' 'a-z')
+          echo "signed by: $GOT  expected: $EXPECTED"
+          [ "$GOT" = "$EXPECTED" ] || { echo "::error::Debug APK signed by an unexpected key. Check ANDROID_DEBUG_KEYSTORE_BASE64."; exit 1; }
+
+      - name: Shred the key
+        if: always()
+        run: rm -f android/debug.keystore
+
+      # arm64 for real phones, x86_64 for emulators.
+      - name: Name them
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk "dist/home-expenses-debug-$V-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-x86_64-debug.apk   "dist/home-expenses-debug-$V-x86_64.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: home-expenses-debug-${{ steps.version.outputs.version }}
+          path: app/dist/*.apk
+          retention-days: 14
+          compression-level: 0    # an APK is already a zip

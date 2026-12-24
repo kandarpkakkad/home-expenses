@@ -44,6 +44,20 @@ Every add / edit / delete is written to an activity feed (🔔 in the app, with 
 count). If Firebase is configured, the other person also gets a push notification on Android
 and in the browser.
 
+## Build pipelines (GitHub Actions)
+
+Same shape as Little Loaf:
+
+| Workflow | When | What |
+|---|---|---|
+| `debug.yml` | every push / PR to main (docs-only skipped), or manually | bumps the patch version (push only), type-checks the API, `flutter analyze` + `flutter test`, debug APKs (arm64 + x86_64) signed with the fixed debug key → **run artifacts, 14 days** |
+| `release.yml` | *Run workflow* (minor / patch / major) or a `v*` tag | bumps + tags, debug APKs → artifacts, **signed release APKs (arm64 + arm32) → GitHub Release**; APKs pruned beyond the newest 10 releases |
+| `deploy.yml` | push to main touching `api/` or the app, or manually | D1 migrations + `wrangler deploy` (API + website), then a smoke test |
+
+Release signing key: `secrets/upload-keystore.jks` (gitignored – **back it up**; losing it means
+users must uninstall to update). CI gets it from the `ANDROID_KEYSTORE_*` repository secrets.
+`app/tool/bump_version.sh` is the only way to change the version (`lib/version.dart` + pubspec).
+
 ## Run locally
 
 ```sh

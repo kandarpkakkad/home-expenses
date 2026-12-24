@@ -111,6 +111,22 @@ Open the address in a browser and sign in. The Android app is at
 
 ---
 
+## Automatic deploys (GitHub Actions)
+
+`.github/workflows/deploy.yml` deploys on every push to main that changes the app or API.
+It needs an API token (the account id secret is already set):
+
+1. Dashboard → top-right profile icon → **My Profile → API Tokens → Create Token**.
+2. Use the **Edit Cloudflare Workers** template → **+ Add more** → *Account · D1 · Edit*.
+3. Account resources: your account. Zone resources: *All zones* (or leave as is) → **Continue → Create Token**.
+4. Store it without pasting it anywhere:
+
+   ```sh
+   gh secret set CLOUDFLARE_API_TOKEN --repo kandarpkakkad/home-expenses   # paste when prompted
+   ```
+
+Until the token is set, the Deploy workflow skips itself with a warning.
+
 ## Day to day
 
 | Task | Command (from `api/`, Node 22) |

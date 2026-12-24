@@ -4,6 +4,7 @@ import '../api.dart';
 import '../format.dart';
 import '../live.dart';
 import '../push.dart';
+import '../version.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -89,6 +90,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ])),
           Card(child: Column(children: [
             ListTile(leading: const Icon(Icons.person_outline), title: Text('Signed in as ${api.userName ?? ''}')),
+            const ListTile(leading: Icon(Icons.info_outline), title: Text('Version $kAppVersion (build $kAppBuild)')),
             ListTile(leading: const Icon(Icons.lock_outline), title: const Text('Change password'), onTap: _changePassword),
             ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: () {
               Navigator.of(context).popUntil((r) => r.isFirst);

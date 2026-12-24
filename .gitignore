@@ -12,3 +12,9 @@ app/build/
 app/.flutter-plugins*
 app/android/key.properties
 app/android/app/*.jks
+
+# ── secrets: never commit ──
+secrets/
+key.properties
+*.jks
+*.keystore
