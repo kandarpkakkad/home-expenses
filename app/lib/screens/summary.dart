@@ -145,15 +145,22 @@ class _PeriodSelector extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(10),
         child: Column(children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<PeriodKind>(
-              showSelectedIcon: false,
-              segments: [for (final k in kinds) ButtonSegment(value: k, label: Text(periodNames[k]!))],
-              selected: {period.kind},
-              onSelectionChanged: (v) => onKind(v.first),
-            ),
-          ),
+          LayoutBuilder(builder: (context, box) {
+            final narrow = box.maxWidth < 520;
+            return SizedBox(
+              width: narrow ? double.infinity : null,
+              child: SegmentedButton<PeriodKind>(
+                showSelectedIcon: false,
+                style: narrow ? const ButtonStyle(visualDensity: VisualDensity.compact, padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 2))) : null,
+                segments: [
+                  for (final k in kinds)
+                    ButtonSegment(value: k, label: FittedBox(fit: BoxFit.scaleDown, child: Text(periodNames[k]!, maxLines: 1, softWrap: false))),
+                ],
+                selected: {period.kind},
+                onSelectionChanged: (v) => onKind(v.first),
+              ),
+            );
+          }),
           const SizedBox(height: 6),
           Row(children: [
             IconButton(tooltip: 'Previous', onPressed: canShift ? () => onShift(-1) : null, icon: const Icon(Icons.chevron_left)),

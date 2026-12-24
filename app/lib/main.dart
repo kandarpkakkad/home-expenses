@@ -98,13 +98,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _pages.remember(i);
   }
   int _unread = 0;
+  bool _sessionFresh = false;
   Timer? _poll;
   bool _ready = false;
 
   /// The family's agreement months (month pickers) and members ("Paid by"); reloaded on every change.
   Future<void> _loadFamilyData() async {
     try {
-      if (api.family == null) await api.refreshSession(); // sessions saved by older versions
+      // once per start: sessions saved by older versions lack homes / head of family, and names may have changed
+      if (api.family == null || !_sessionFresh) { _sessionFresh = true; await api.refreshSession(); }
       if (api.family != null) {
         final r = await Future.wait([api.get('/api/agreement'), api.get('/api/family/members'), api.get('/api/lists')]);
         final ag = r[0] as Json;

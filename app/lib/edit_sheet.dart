@@ -6,9 +6,11 @@ import 'format.dart';
 enum FieldType { text, money, date, month, choice, bool }
 
 class Field {
-  const Field(this.name, this.label, this.type, {this.options = const [], this.required = false, this.multiline = false});
+  const Field(this.name, this.label, this.type, {this.options = const [], this.required = false, this.multiline = false, this.help});
   final String name;
   final String label;
+  /// Longer explanation shown under the field (keep [label] short so it fits on a phone).
+  final String? help;
   final FieldType type;
   final List<String> options;
   final bool required;
@@ -140,12 +142,13 @@ class _EditSheetState extends State<_EditSheet> {
 
   Widget _field(Field f) {
     final label = f.required ? '${f.label} *' : f.label;
+    final help = f.help;
     switch (f.type) {
       case FieldType.text:
       case FieldType.money:
         return TextFormField(
           controller: _ctl(f),
-          decoration: InputDecoration(labelText: label, prefixText: f.type == FieldType.money ? '₹ ' : null),
+          decoration: InputDecoration(labelText: label, helperText: help, helperMaxLines: 3, prefixText: f.type == FieldType.money ? '₹ ' : null),
           keyboardType: f.type == FieldType.money ? TextInputType.number : (f.multiline ? TextInputType.multiline : TextInputType.text),
           maxLines: f.multiline ? 3 : 1,
           validator: (v) {
@@ -161,10 +164,11 @@ class _EditSheetState extends State<_EditSheet> {
         final items = [...opts, if (cur != null && !opts.contains(cur)) cur];
         return DropdownButtonFormField<String>(
           initialValue: cur,
-          decoration: InputDecoration(labelText: label),
+          isExpanded: true,
+          decoration: InputDecoration(labelText: label, helperText: help, helperMaxLines: 3),
           items: [
             if (!f.required) const DropdownMenuItem<String>(value: null, child: Text('—')),
-            for (final o in items) DropdownMenuItem(value: o, child: Text(f.type == FieldType.month ? monthLabel(o) : o)),
+            for (final o in items) DropdownMenuItem(value: o, child: Text(f.type == FieldType.month ? monthLabel(o) : o, overflow: TextOverflow.ellipsis)),
           ],
           onChanged: (v) => setState(() => _values[f.name] = v),
           validator: (v) => f.required && v == null ? 'Required' : null,
@@ -176,6 +180,8 @@ class _EditSheetState extends State<_EditSheet> {
           child: InputDecorator(
             decoration: InputDecoration(
               labelText: label,
+              helperText: help,
+              helperMaxLines: 3,
               suffixIcon: v == null
                   ? const Icon(Icons.calendar_today, size: 18)
                   : IconButton(icon: const Icon(Icons.clear, size: 18), onPressed: () => setState(() => _values[f.name] = null)),
@@ -187,6 +193,7 @@ class _EditSheetState extends State<_EditSheet> {
         return SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(f.label),
+          subtitle: help == null ? null : Text(help),
           value: _values[f.name] == 1 || _values[f.name] == true,
           onChanged: (v) => setState(() => _values[f.name] = v ? 1 : 0),
         );
@@ -226,3 +233,14 @@ class _EditSheetState extends State<_EditSheet> {
 /// Days 1–28 for "pay by" dropdowns (28 so it exists in every month).
 final dueDays = [for (var d = 1; d <= 28; d++) '$d'];
 String ordinal(int d) => '$d${(d % 100 >= 11 && d % 100 <= 13) ? 'th' : const {1: 'st', 2: 'nd', 3: 'rd'}[d % 10] ?? 'th'}';
+
+/// A % box in a list of shares (home split, family split). Each one gets space above it, so its
+/// floating label never runs into the box before it.
+Widget pctField(TextEditingController ctl, String label) => Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: TextField(
+        controller: ctl,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(labelText: label, suffixText: '%', isDense: true),
+      ),
+    );

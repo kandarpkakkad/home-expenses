@@ -18,7 +18,7 @@ void setRentals(List<Json> list, int? current) {
   _currentRentalId = current;
 }
 
-final rentalFields = [
+final placeFields = [
   const Field('nickname', 'Nickname', FieldType.text, required: true),
   const Field('address_line', 'Flat / building', FieldType.text),
   const Field('area', 'Area', FieldType.text),
@@ -26,7 +26,7 @@ final rentalFields = [
   const Field('pincode', 'PIN code', FieldType.text),
   const Field('landlord_name', 'Landlord name', FieldType.text),
   const Field('landlord_phone', 'Landlord phone', FieldType.text),
-  const Field('map_url', 'Google Maps link (Share → Copy link), or use "Pin my location" later', FieldType.text),
+  const Field('map_url', 'Google Maps link', FieldType.text, help: 'In Google Maps: Share → Copy link. Or use "Pin my location" later.'),
   const Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
 

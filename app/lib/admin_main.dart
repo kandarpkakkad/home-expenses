@@ -149,11 +149,16 @@ class _ConsoleState extends State<_Console> {
     final wide = MediaQuery.of(context).size.width >= 840;
     return Scaffold(
       appBar: AppBar(
-        title: Text('Admin · ${_tabs[_tab].$2}'),
-        actions: [
-          TextButton.icon(onPressed: () => web.window.location.assign('/'), icon: const Icon(Icons.open_in_new, size: 18), label: const Text('Open app')),
-          TextButton(onPressed: api.logout, child: Text('Sign out (${api.userName ?? ''})')),
-        ],
+        title: Text(wide ? 'Admin · ${_tabs[_tab].$2}' : _tabs[_tab].$2),
+        actions: wide
+            ? [
+                TextButton.icon(onPressed: () => web.window.location.assign('/'), icon: const Icon(Icons.open_in_new, size: 18), label: const Text('Open app')),
+                TextButton(onPressed: api.logout, child: Text('Sign out (${api.userName ?? ''})')),
+              ]
+            : [
+                IconButton(tooltip: 'Open app', onPressed: () => web.window.location.assign('/'), icon: const Icon(Icons.open_in_new)),
+                IconButton(tooltip: 'Sign out (${api.userName ?? ''})', onPressed: api.logout, icon: const Icon(Icons.logout)),
+              ],
       ),
       body: wide
           ? Row(children: [
@@ -380,7 +385,7 @@ class _FamiliesState extends State<_Families> {
               ListTile(
                 leading: const Icon(Icons.home_outlined),
                 title: Text('${f['name']}'),
-                subtitle: Text('${f['members']} members · owner ${f['owner'] ?? '–'} · '
+                subtitle: Text('${f['members']} ${f['members'] == 1 ? 'member' : 'members'} · ${f['homes'] ?? 1} ${f['homes'] == 1 || f['homes'] == null ? 'home' : 'homes'} · head ${f['owner'] ?? '–'} · '
                     'last activity ${f['lastActivity'] == null ? 'never' : dateLabel((f['lastActivity'] as String).substring(0, 10))}'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _FamilyDetail(id: f['id'] as int))),
@@ -423,7 +428,8 @@ class _FamilyDetail extends StatelessWidget {
                 for (final m in members)
                   ListTile(
                     title: Text('${m['name']}${m['disabled'] == 1 ? ' (disabled)' : ''}'),
-                    subtitle: Text('@${m['username']} · ${m['email'] ?? 'no email'} · ${m['role']} · ${((asNum(m['share']) ?? 0) * 100).round()}%'),
+                    subtitle: Text('@${m['username']} · ${m['email'] ?? 'no email'} · ${m['role'] == 'owner' ? 'head of the family' : 'member'}'
+                        '${m['home'] != null ? ' · ${m['home']}' : ''} · ${((asNum(m['share']) ?? 0) * 100).round()}% of their home'),
                     trailing: PopupMenuButton<String>(
                       onSelected: (a) async {
                         switch (a) {
@@ -442,7 +448,7 @@ class _FamilyDetail extends StatelessWidget {
                         }
                       },
                       itemBuilder: (_) => [
-                        if (m['role'] != 'owner') const PopupMenuItem(value: 'owner', child: Text('Make owner')),
+                        if (m['role'] != 'owner') const PopupMenuItem(value: 'owner', child: Text('Make head of the family')),
                         if (m['role'] == 'owner') const PopupMenuItem(value: 'member', child: Text('Make member')),
                         const PopupMenuItem(value: 'reset', child: Text('Password reset link')),
                         const PopupMenuItem(value: 'remove', child: Text('Remove from family')),
@@ -476,10 +482,9 @@ class _PeopleState extends State<_People> {
           const SizedBox(height: 12),
           Card(child: Column(children: [
             for (final u in users)
-              ListTile(
-                title: Text('${u['name']} (@${u['username']})', style: TextStyle(decoration: u['disabled'] == 1 ? TextDecoration.lineThrough : null)),
-                subtitle: Text('${u['email'] ?? 'no email'} · ${u['families'] ?? 'no family'}'),
-                trailing: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+              Builder(builder: (context) {
+                final narrow = MediaQuery.of(context).size.width < 600;
+                final actions = Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
                   FilterChip(label: const Text('Admin'), selected: u['isAdmin'] == 1,
                       onSelected: (v) => _run(() async => api.put('/api/admin/users/${u['id']}', {'isAdmin': v}), v ? 'Now an admin' : 'Admin removed')),
                   FilterChip(label: const Text('Disabled'), selected: u['disabled'] == 1,
@@ -488,8 +493,14 @@ class _PeopleState extends State<_People> {
                     final r = await api.post('/api/admin/users/${u['id']}/reset-link', const {}) as Json;
                     if (context.mounted) await _shareLink(context, 'Reset link for ${u['name']} (24 h, once)', r['link'] as String);
                   })),
-                ]),
-              ),
+                ]);
+                final info = Text('${u['email'] ?? 'no email'} · ${u['families'] ?? 'no family'}');
+                return ListTile(
+                  title: Text('${u['name']} (@${u['username']})', style: TextStyle(decoration: u['disabled'] == 1 ? TextDecoration.lineThrough : null)),
+                  subtitle: narrow ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [info, const SizedBox(height: 4), actions]) : info,
+                  trailing: narrow ? null : actions,
+                );
+              }),
           ])),
         ]),
       );
@@ -522,7 +533,7 @@ class _ConfigState extends State<_Config> {
               const SizedBox(height: 12),
               TextField(controller: uses, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'People per invite (1–50)')),
               const SizedBox(height: 12),
-              TextField(controller: ann, maxLines: 2, decoration: const InputDecoration(labelText: 'Announcement shown to everyone (empty = none)')),
+              TextField(controller: ann, maxLines: 2, decoration: const InputDecoration(labelText: 'Announcement', helperText: 'Shown to everyone at the top of the app. Leave empty for none.', helperMaxLines: 2)),
               const SizedBox(height: 16),
               Align(alignment: Alignment.centerRight, child: FilledButton(
                 onPressed: () => _run(() async => api.put('/api/admin/config', {

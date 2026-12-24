@@ -88,22 +88,16 @@ class _SetupScreenState extends State<SetupScreen> {
             onChanged: (v) => setState(() => _query = v),
           ),
           const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text('All (${items.length})'), selected: _status == null, onSelected: (_) => setState(() => _status = null))),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+              Padding(padding: EdgeInsets.zero, child: ChoiceChip(label: Text('All (${items.length})'), selected: _status == null, onSelected: (_) => setState(() => _status = null))),
               for (final s in setupStatuses)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text('$s (${items.where((i) => i['status'] == s).length})'),
-                    selected: _status == s,
-                    selectedColor: statusColors(s).bg,
-                    onSelected: (_) => setState(() => _status = _status == s ? null : s),
-                  ),
+                ChoiceChip(
+                  label: Text('$s (${items.where((i) => i['status'] == s).length})'),
+                  selected: _status == s,
+                  selectedColor: statusColors(s).bg,
+                  onSelected: (_) => setState(() => _status = _status == s ? null : s),
                 ),
-            ]),
-          ),
+          ]),
           const SizedBox(height: 8),
           if (shown.isEmpty) const Card(margin: EdgeInsets.zero, child: Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Nothing here')))),
           // Must have first, then Optional, then anything without a priority; A–Z inside each group.

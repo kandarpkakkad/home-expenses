@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
-import '../edit_sheet.dart' show editRecord, familyList;
+import '../edit_sheet.dart' show editRecord, familyList, pctField;
 import '../format.dart';
 import '../live.dart';
 import '../password_field.dart';
@@ -176,7 +176,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         const Text("This home's expenses are split between its members in this ratio. Must add up to 100%."),
         for (final e in ctls.entries)
-          TextField(controller: e.value, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: e.key, suffixText: '%')),
+          pctField(e.value, e.key),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
@@ -213,11 +213,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 8),
         if (m == 'homes')
           for (final h in homes)
-            TextField(controller: homeCtl[h['id']], keyboardType: TextInputType.number, decoration: InputDecoration(labelText: h['name'] as String, suffixText: '%'))
+            pctField(homeCtl[h['id']]!, h['name'] as String)
         else
           for (final p in members)
-            TextField(controller: memberCtl[p['userId']], keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: '${p['name']}${p['homeName'] != null ? ' · ${p['homeName']}' : ''}', suffixText: '%')),
+            pctField(memberCtl[p['userId']]!, '${p['name']}${homes.length > 1 && p['homeName'] != null ? ' · ${p['homeName']}' : ''}'),
       ]))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
@@ -465,3 +464,4 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 }
+

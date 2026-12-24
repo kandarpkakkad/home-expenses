@@ -11,7 +11,7 @@ final helperFields = [
   Field('role', 'Role', FieldType.text, required: true),
   Field('name', 'Name', FieldType.text),
   Field('monthly_pay', 'Monthly pay', FieldType.money),
-  Field('due_day', 'Pay by (day of the month) – daily reminders from the 1st until paid', FieldType.choice, options: dueDays),
+  Field('due_day', 'Pay-by day', FieldType.choice, options: dueDays, help: 'Day of the month. Daily reminders from the 1st until paid.'),
   Field('start_date', 'Start date', FieldType.date),
   Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
@@ -19,7 +19,7 @@ final helperFields = [
 List<Field> paymentFields(List<String> roles) => [
       const Field('month', 'Month', FieldType.month, required: true),
       Field('role', 'Helper', FieldType.choice, options: roles, required: true),
-      const Field('amount_due', 'Amount due (blank = their monthly pay)', FieldType.money),
+      const Field('amount_due', 'Amount due', FieldType.money, help: 'Leave blank to use their monthly pay'),
       const Field('amount_paid', 'Amount paid', FieldType.money),
       const Field('status', 'Status', FieldType.choice, options: payStatuses, required: true),
       const Field('paid_on', 'Paid on', FieldType.date),

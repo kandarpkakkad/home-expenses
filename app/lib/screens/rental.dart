@@ -11,7 +11,7 @@ const payStatuses = ['TO PAY', 'PARTIALLY PAID', 'PAID'];
 List<Field> get rentalFields => [
   Field('item', 'Item', FieldType.text, required: true),
   Field('type', 'Type', FieldType.choice, options: ['One-time', 'Rent'], required: true),
-  Field('refundable', 'Refundable deposit (left out of the fair split)', FieldType.bool),
+  Field('refundable', 'Refundable deposit', FieldType.bool, help: 'Left out of the fair split'),
   Field('from_date', 'From', FieldType.date),
   Field('to_date', 'To', FieldType.date),
   Field('amount', 'Amount', FieldType.money),
@@ -26,7 +26,7 @@ final termFields = [
   const Field('start_date', 'From', FieldType.date, required: true),
   const Field('end_date', 'To (last day)', FieldType.date, required: true),
   const Field('monthly_rent', 'Monthly rent', FieldType.money, required: true),
-  Field('due_day', 'Pay by (day of the NEXT month, e.g. Dec rent by 5 Jan) – daily reminders until paid', FieldType.choice, options: dueDays, required: true),
+  Field('due_day', 'Pay-by day', FieldType.choice, options: dueDays, required: true, help: 'Day of the NEXT month (e.g. Dec rent by 5 Jan). Daily reminders until paid.'),
   const Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
 
@@ -51,7 +51,7 @@ class _RentalScreenState extends State<RentalScreen> {
 
   Future<void> _newHome() async {
     final before = rentals.map((h) => h['id']).toSet();
-    final saved = await editRecord(context, resource: 'rentals', title: 'rented place', fields: rentalFields);
+    final saved = await editRecord(context, resource: 'rentals', title: 'rented place', fields: placeFields);
     if (!saved) return;
     await Future<void>.delayed(const Duration(milliseconds: 600)); // the shell reloads the rentals list
     final added = rentals.where((h) => !before.contains(h['id'])).firstOrNull;
@@ -180,7 +180,7 @@ class _HomeCard extends StatelessWidget {
             Expanded(child: Text('${home['nickname']}', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600))),
             Chip(label: Text(isCurrent ? 'Current place' : 'Previous place'), visualDensity: VisualDensity.compact),
             IconButton(tooltip: 'Edit place', icon: const Icon(Icons.edit_outlined),
-                onPressed: () => editRecord(context, resource: 'rentals', title: 'rented place', fields: rentalFields, record: home)),
+                onPressed: () => editRecord(context, resource: 'rentals', title: 'rented place', fields: placeFields, record: home)),
           ]),
           if (address.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 32, top: 2), child: Text(address)),
           Padding(padding: const EdgeInsets.only(left: 32, top: 2), child: Text(rentalCycle(home), style: Theme.of(context).textTheme.bodySmall)),
@@ -247,13 +247,11 @@ class _AgreementCard extends StatelessWidget {
           for (final t in terms)
             ListTile(
               leading: const Icon(Icons.event_note_outlined),
-              title: Text('${dateLabel(t['start_date'] as String)} – ${dateLabel(t['end_date'] as String)}'),
-              subtitle: Text('Each month\'s rent is paid by the ${ordinal(t['due_day'] as int)} of the next month${t['notes'] != null ? ' · ${t['notes']}' : ''}'),
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('${money(asNum(t['monthly_rent']))}/month', style: const TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(width: 6),
-                const Icon(Icons.edit_outlined, size: 18),
-              ]),
+              title: Text('${money(asNum(t['monthly_rent']))}/month', style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text('${dateLabel(t['start_date'] as String)} – ${dateLabel(t['end_date'] as String)}\n'
+                  'Paid by the ${ordinal(t['due_day'] as int)} of the next month${t['notes'] != null ? ' · ${t['notes']}' : ''}'),
+              isThreeLine: true,
+              trailing: const Icon(Icons.edit_outlined, size: 18),
               onTap: () => editRecord(context, resource: 'rent_terms', title: 'rent period', fields: termFields, record: t),
             ),
           const Padding(
