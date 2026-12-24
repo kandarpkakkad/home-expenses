@@ -509,12 +509,11 @@ class _ConfigState extends State<_Config> {
         builder: (context, c) {
           final days = TextEditingController(text: '${c['invite_days'] ?? 7}');
           final uses = TextEditingController(text: '${c['invite_max_uses'] ?? 5}');
-          final fams = TextEditingController(text: '${c['max_families_per_user'] ?? 10}');
           final ann = TextEditingController(text: '${c['announcement'] ?? ''}');
           return PageBody(maxWidth: 700, children: [
             Card(child: SwitchListTile(
               title: const Text('New families can sign up'),
-              subtitle: const Text('When off, people can only join with an invite'),
+              subtitle: const Text('When off, people can only join with an invite. Each person is in one family and one home.'),
               value: c['signup_open'] != '0',
               onChanged: (v) => _run(() async => api.put('/api/admin/config', {'signup_open': v ? '1' : '0'}), v ? 'Sign-ups open' : 'Sign-ups closed'),
             )),
@@ -523,13 +522,11 @@ class _ConfigState extends State<_Config> {
               const SizedBox(height: 12),
               TextField(controller: uses, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'People per invite (1–50)')),
               const SizedBox(height: 12),
-              TextField(controller: fams, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Families one person can be in (1–50)')),
-              const SizedBox(height: 12),
               TextField(controller: ann, maxLines: 2, decoration: const InputDecoration(labelText: 'Announcement shown to everyone (empty = none)')),
               const SizedBox(height: 16),
               Align(alignment: Alignment.centerRight, child: FilledButton(
                 onPressed: () => _run(() async => api.put('/api/admin/config', {
-                  'invite_days': days.text, 'invite_max_uses': uses.text, 'max_families_per_user': fams.text, 'announcement': ann.text,
+                  'invite_days': days.text, 'invite_max_uses': uses.text, 'announcement': ann.text,
                 }), 'Saved'),
                 child: const Text('Save'),
               )),

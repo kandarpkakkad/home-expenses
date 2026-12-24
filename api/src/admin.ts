@@ -26,7 +26,6 @@ const CONFIG_KEYS: Record<string, (v: string) => string> = {
   signup_open: (v) => (v === "0" || v === "false" ? "0" : "1"),
   invite_days: (v) => String(Math.min(Math.max(Math.round(Number(v)) || 7, 1), 60)),
   invite_max_uses: (v) => String(Math.min(Math.max(Math.round(Number(v)) || 5, 1), 50)),
-  max_families_per_user: (v) => String(Math.min(Math.max(Math.round(Number(v)) || 10, 1), 50)),
   announcement: (v) => v.trim().slice(0, 300),
 };
 
