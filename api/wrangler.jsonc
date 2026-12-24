@@ -13,8 +13,7 @@
     {
       "binding": "DB",
       "database_name": "home-expenses",
-      // Replaced with the real id after `wrangler d1 create home-expenses`
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "8d656c18-97e6-4515-a86c-6b7f0be9b10f",
       "migrations_dir": "migrations"
     }
   ]
