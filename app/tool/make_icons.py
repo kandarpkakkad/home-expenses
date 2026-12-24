@@ -72,6 +72,8 @@ def main():
     web = APP / "web"
     (web / "icons").mkdir(exist_ok=True)
     icon(48).save(web / "favicon.png")
+    # browsers that ask for /favicon.ico directly get the same house, not the app page
+    icon(256).save(web / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
     icon(180).save(web / "apple-touch-icon.png")
     for n in (192, 512):
         icon(n).save(web / "icons" / f"Icon-{n}.png")
