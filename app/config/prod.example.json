@@ -1,0 +1,9 @@
+{
+  "API_URL": "https://home-expenses.<your-subdomain>.workers.dev",
+  "FB_API_KEY": "",
+  "FB_PROJECT_ID": "",
+  "FB_SENDER_ID": "",
+  "FB_APP_ID_WEB": "",
+  "FB_APP_ID_ANDROID": "",
+  "FB_VAPID_KEY": ""
+}

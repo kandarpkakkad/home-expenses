@@ -1,0 +1,120 @@
+import 'package:flutter/material.dart';
+
+import '../api.dart';
+import '../edit_sheet.dart';
+import '../format.dart';
+import '../live.dart';
+
+const setupStatuses = ['TO ORDER', 'ADDED TO CART', 'ORDERED', 'RECEIVED', 'ALREADY HAVE'];
+const setupCategories = ['Appliances', 'Home & furniture', 'Bedroom', 'Kitchen tools', 'Cookware', 'Storage', 'Tableware', 'Cleaning', 'Bathroom', 'Pooja', 'Other'];
+
+const setupFields = [
+  Field('item', 'Item', FieldType.text, required: true),
+  Field('status', 'Status', FieldType.choice, options: setupStatuses, required: true),
+  Field('cost', 'Cost', FieldType.money),
+  Field('details', 'Size / details', FieldType.text),
+  Field('category', 'Category', FieldType.choice, options: setupCategories),
+  Field('priority', 'Priority', FieldType.choice, options: ['Must have', 'Optional']),
+  Field('bought_by', 'Bought by', FieldType.choice, options: [...people, 'From home']),
+  Field('notes', 'Notes', FieldType.text, multiline: true),
+];
+
+class SetupScreen extends StatefulWidget {
+  const SetupScreen({super.key});
+  @override
+  State<SetupScreen> createState() => _SetupScreenState();
+}
+
+class _SetupScreenState extends State<SetupScreen> {
+  String? _status;
+  String _query = '';
+
+  Future<List<Json>> _load() async => (await api.get('/api/setup_items') as List).cast<Json>();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => editRecord(context, resource: 'setup_items', title: 'setup item', fields: setupFields, initial: const {'status': 'TO ORDER', 'priority': 'Must have'}),
+        icon: const Icon(Icons.add), label: const Text('Add item'),
+      ),
+      body: Live<List<Json>>(load: _load, builder: (context, items) {
+        final got = items.where((i) => ['ORDERED', 'RECEIVED', 'ALREADY HAVE'].contains(i['status'])).length;
+        final total = items.fold<num>(0, (a, i) => a + (asNum(i['cost']) ?? 0));
+        final spent = items.where((i) => ['ORDERED', 'RECEIVED'].contains(i['status'])).fold<num>(0, (a, i) => a + (asNum(i['cost']) ?? 0));
+        final shown = items.where((i) =>
+            (_status == null || i['status'] == _status) &&
+            (_query.isEmpty || '${i['item']} ${i['details'] ?? ''} ${i['category'] ?? ''}'.toLowerCase().contains(_query.toLowerCase()))).toList();
+        return PageBody(children: [
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Wrap(spacing: 24, runSpacing: 8, children: [
+                _Stat('Got so far', '$got of ${items.length}'),
+                _Stat('Total cost', money(total)),
+                _Stat('Spent', money(spent)),
+                _Stat('Still to buy', money(total - spent)),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search items', isDense: true, border: OutlineInputBorder()),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(label: Text('All (${items.length})'), selected: _status == null, onSelected: (_) => setState(() => _status = null))),
+              for (final s in setupStatuses)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text('$s (${items.where((i) => i['status'] == s).length})'),
+                    selected: _status == s,
+                    selectedColor: statusColors(s).bg,
+                    onSelected: (_) => setState(() => _status = _status == s ? null : s),
+                  ),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: [
+              if (shown.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Nothing here')),
+              for (final i in shown)
+                Container(
+                  color: i['status'] == 'TO ORDER' ? null : statusColors(i['status'] as String?).bg.withValues(alpha: 0.45),
+                  child: ListTile(
+                    title: Text(i['item'] as String),
+                    subtitle: Text([i['details'], i['category'], i['bought_by']].where((x) => x != null && '$x'.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text(money(asNum(i['cost'])), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      StatusChip(i['status'] as String?),
+                    ]),
+                    onTap: () => editRecord(context, resource: 'setup_items', title: 'setup item', fields: setupFields, record: i),
+                  ),
+                ),
+            ]),
+          ),
+        ]);
+      }),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat(this.label, this.value);
+  final String label;
+  final String value;
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      ]);
+}
