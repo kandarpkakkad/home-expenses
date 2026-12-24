@@ -150,7 +150,13 @@ class _ConsoleState extends State<_Console> {
     return Scaffold(
       appBar: AppBar(
         title: Text(wide ? 'Admin · ${_tabs[_tab].$2}' : _tabs[_tab].$2),
-        actions: wide
+        actions: [
+          // Refresh: keep only the sign-in, reload layout + data fresh
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: () async {
+            await api.clearCacheKeepAuth();
+            web.window.location.reload();
+          }),
+          ...wide
             ? [
                 TextButton.icon(onPressed: () => web.window.location.assign('/'), icon: const Icon(Icons.open_in_new, size: 18), label: const Text('Open app')),
                 TextButton(onPressed: api.logout, child: Text('Sign out (${api.userName ?? ''})')),
@@ -159,6 +165,7 @@ class _ConsoleState extends State<_Console> {
                 IconButton(tooltip: 'Open app', onPressed: () => web.window.location.assign('/'), icon: const Icon(Icons.open_in_new)),
                 IconButton(tooltip: 'Sign out (${api.userName ?? ''})', onPressed: api.logout, icon: const Icon(Icons.logout)),
               ],
+        ],
       ),
       body: wide
           ? Row(children: [

@@ -311,6 +311,7 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
 function withCors(res: Response): Response {
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(CORS)) out.headers.set(k, v);
+  out.headers.set("Cache-Control", "no-store"); // API data is never cached – a refresh always shows the latest
   return out;
 }
 

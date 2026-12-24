@@ -10,6 +10,7 @@ import 'format.dart';
 import 'rentals.dart' show setRentals;
 import 'page_memory.dart';
 import 'push.dart';
+import 'reload.dart';
 import 'screens/activity.dart';
 import 'screens/bills.dart';
 import 'screens/helpers.dart';
@@ -212,6 +213,17 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   void _open(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
+  /// Refresh: forget everything saved except the sign-in, then load the layout and data fresh.
+  /// Website: reloads the page, which also picks up a newly deployed version.
+  Future<void> _refresh() async {
+    await api.clearCacheKeepAuth();
+    if (canReloadPage) return reloadPage();
+    setState(() { _ready = false; _sessionFresh = false; _unread = 0; });
+    await _loadFamilyData();
+    api.changes.value++;
+    _refreshUnread();
+  }
+
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 840;
@@ -232,7 +244,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(
         title: HomeSwitcher(page: _label(index)),
-        actions: [bell, IconButton(tooltip: 'Settings', onPressed: () => _open(const SettingsScreen()), icon: const Icon(Icons.settings_outlined))],
+        actions: [IconButton(tooltip: 'Refresh', onPressed: _refresh, icon: const Icon(Icons.refresh)), bell,
+          IconButton(tooltip: 'Settings', onPressed: () => _open(const SettingsScreen()), icon: const Icon(Icons.settings_outlined))],
       ),
       body: Column(children: [
         if (api.viewingAsAdmin)

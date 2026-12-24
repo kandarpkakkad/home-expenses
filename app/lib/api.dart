@@ -72,7 +72,31 @@ class Api {
     throw StateError('Build the Android app with --dart-define=API_URL=https://<your worker>');
   }
 
+  /// Saved keys that survive a refresh: only the sign-in.
+  static const _authKeys = {'token', 'userName'};
+
+  /// Forget everything saved on this device except the sign-in (family, homes, which home was open,
+  /// the remembered page…). The app then loads all of it fresh from the server.
+  Future<void> clearCacheKeepAuth() async {
+    final p = await SharedPreferences.getInstance();
+    for (final k in p.getKeys().toList()) {
+      if (!_authKeys.contains(k)) await p.remove(k);
+    }
+    family = null;
+    families = const [];
+    home = null;
+    homes = const [];
+    headOfFamily = null;
+    announcement = null;
+    isAdmin = false;
+    viewing = null;
+    viewChanged.value = null;
+  }
+
   Future<void> restore() async {
+    // Website: every page load is a refresh – keep only the sign-in, load the rest fresh.
+    // (The open page survives: it's in the address, e.g. …/#/helpers.)
+    if (kIsWeb) await clearCacheKeepAuth();
     final p = await SharedPreferences.getInstance();
     _token = p.getString('token');
     userName = p.getString('userName');
