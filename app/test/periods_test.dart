@@ -39,8 +39,8 @@ void main() {
   });
 
   test('home cycle', () {
-    final p = homePeriod({'id': 3, 'nickname': 'Lake View flat', 'start': '2026-12-25', 'end': '2027-11-24'})!;
+    final p = rentalPeriod({'id': 3, 'nickname': 'Lake View flat', 'start': '2026-12-25', 'end': '2027-11-24'})!;
     expect([p.from, p.to, p.homeId], ['2026-12-25', '2027-11-24', 3]);
-    expect(homePeriod({'id': 4, 'nickname': 'x', 'start': null, 'end': null}), isNull);
+    expect(rentalPeriod({'id': 4, 'nickname': 'x', 'start': null, 'end': null}), isNull);
   });
 }

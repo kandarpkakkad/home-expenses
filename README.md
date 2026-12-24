@@ -21,14 +21,24 @@ helpers and app-wide settings are all rows in the database. The deployment's add
 Firebase / Turnstile ids live in `app/config/prod.json`, which is gitignored; CI writes it from the
 `APP_CONFIG_JSON` secret (see `app/config/prod.example.json`).
 
-### Families and people
+### Families, homes and people
 
-- Anyone can **create a family** (username, email, password; Turnstile + rate limits) and becomes its owner.
-- The owner shares an **invite link / code**; members join with it. One person can be in several
-  families and switch from the top bar.
-- Every row carries a `family_id`; every query is limited to the signed-in family.
+- **Family → homes → people.** A family has one or more **homes** (households, e.g. "Bengaluru home"
+  and "Parents' home"); each person belongs to exactly **one home** of **one family**.
+- Whoever creates the family is the **head of the family**: they add homes, invite people to a home,
+  move people between homes, and set the family split. The role can be handed to someone else.
+- A home is **rented** (rent, deposit, landlord on the Rent tab) or **owned** (no Rent tab; its address
+  and map pin live on the home).
+- Everything – setup, rent, bills, household, helpers, reminders, the fair split – belongs to a home and
+  is shared by its members. **Everyone in the family can look at every home**; only a home's members
+  (and the head of the family) can change it. The top bar switches between homes.
+- **Family expenses** (functions and other shared costs) are a family-level list, like Household. The
+  head of the family picks how they're split: **by home** (each home's %, then inside a home by its own
+  split) or **by member** (each person's %). The family has its own running balance and Settle up.
+- Sign-up creates the family and its first home. Invites are for a home (link or code; Turnstile + rate limits).
+- Every row carries `family_id` (and `home_id`, NULL for family-level entries); every query is limited to them.
 - **Forgot password** emails a link once an email provider is configured (`BREVO_API_KEY` + `MAIL_FROM`
-  Worker secrets). Until then a family owner (or an admin) can create a one-time reset link.
+  Worker secrets). Until then the head of the family (or an admin) can create a one-time reset link.
 
 ### Categories and the admin website
 
@@ -53,16 +63,16 @@ Firebase / Turnstile ids live in `app/config/prod.json`, which is gitignored; CI
   income share of the total; anyone over their share is owed by those under it ("You are all settled
   up" otherwise). A maintenance cut from the deposit goes in as a one-time rental row.
 
-### Homes, periods and settling up
+### Rented places, periods and settling up
 
-- Each rented place is a **home** (rental cycle): nickname, address, landlord (tap to call) and a
-  Google Maps pin. Its rent periods, payments, deposit and setup purchases belong to it. The app
-  opens on the current home; previous homes are one tap away, so years of history never crowd the screen.
-- The **Summary** shows one period at a time – Month, Quarter, Half-year, Year or a whole Home – with
+- A rented home has **rented places** (rental cycles): nickname, address, landlord (tap to call) and a
+  Google Maps pin, each with its rent periods, payments and deposit. Moving adds a new place; the Rent
+  tab opens on the current one and older places are a tap away, so years of history never crowd the screen.
+- The **Summary** shows one period at a time – Month, Quarter, Half-year, Year or a whole rental – with
   ‹ › to move. Quarters, halves and years follow the financial year (start month in `app_config`,
-  April by default).
-- "Who owes whom" is one **running balance**; **Settle up** records a repayment and the balance
-  starts fresh from there.
+  April by default). The family view adds each home's spending for the period.
+- "Who owes whom" is one **running balance** per home (and one for family expenses); **Settle up**
+  records a repayment and the balance starts fresh from there.
 
 ### Rent and reminders
 
@@ -72,7 +82,7 @@ Firebase / Turnstile ids live in `app/config/prod.json`, which is gitignored; CI
   (rent for a month is due by the pay-by day of the next month).
 - Helpers have a monthly pay and a pay-by day.
 - A cron runs daily at **09:00 IST**: anything unpaid between the 1st and its pay-by day becomes one
-  reminder per family (activity feed + push). The Summary shows *Due this month*.
+  reminder per home (activity feed + push to that home's members). Owned homes keep helper months rolling. The Summary shows *Due this month*.
 
 ### Notifications
 

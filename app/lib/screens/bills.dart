@@ -35,7 +35,7 @@ class _BillsScreenState extends State<BillsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: !api.canEdit ? null : FloatingActionButton.extended(
         onPressed: () => editRecord(context, resource: 'bills', title: 'bill', fields: billFields,
             initial: {'month': _month, 'paid_on': ymd(DateTime.now()), 'paid_by': api.userName}),
         icon: const Icon(Icons.add), label: const Text('Add bill'),

@@ -7,7 +7,7 @@ import 'api.dart';
 import 'auth_screens.dart';
 import 'edit_sheet.dart' show setFamilyLists, setFamilyMembers;
 import 'format.dart';
-import 'homes.dart' show setHomes;
+import 'rentals.dart' show setRentals;
 import 'page_memory.dart';
 import 'push.dart';
 import 'screens/activity.dart';
@@ -66,6 +66,15 @@ class _Dest {
   final Widget page;
 }
 
+/// Which tabs make sense for what's on screen: the family view has its summary and family expenses;
+/// an owned home has no rent.
+bool _shown(int i) {
+  if (api.viewingFamily) return i == 0 || i == 4;
+  if (i == 2) return api.viewedHome?['ownership'] != 'owned';
+  return true;
+}
+String _label(int i) => api.viewingFamily && i == 4 ? 'Family expenses' : _dests[i].label;
+
 const _dests = [
   _Dest('Summary', Icons.dashboard_outlined, SummaryScreen()),
   _Dest('Setup', Icons.shopping_bag_outlined, SetupScreen()),
@@ -100,12 +109,20 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         final r = await Future.wait([api.get('/api/agreement'), api.get('/api/family/members'), api.get('/api/lists')]);
         final ag = r[0] as Json;
         setAgreementMonths(((ag['months'] as List?) ?? const []).cast<String>());
-        setHomes(((ag['homes'] as List?) ?? const []).cast<Json>(), ag['currentHomeId'] as int?);
-        setFamilyMembers([for (final m in (r[1] as List).cast<Json>()) m['name'] as String]);
+        setRentals(((ag['rentals'] ?? ag['homes'] ?? const []) as List).cast<Json>(), (ag['currentRentalId'] ?? ag['currentHomeId']) as int?);
+        // "Paid by": the home's members (everyone in the family for family expenses)
+        final members = (r[1] as List).cast<Json>();
+        final hid = api.viewedHome?['id'];
+        setFamilyMembers([for (final m in members) if (api.viewingFamily || hid == null || m['homeId'] == null || m['homeId'] == hid) m['name'] as String]);
         setFamilyLists({for (final e in (r[2] as Json).entries) e.key: (e.value as List).cast<String>()});
       }
     } catch (_) {}
     if (mounted) setState(() => _ready = true);
+  }
+
+  void _onView() {
+    if (!_shown(_index)) _go(0);
+    if (mounted) setState(() {});
   }
 
   void _onSession() {
@@ -122,6 +139,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _loadFamilyData();
     api.changes.addListener(_loadFamilyData);
     api.sessionChanged.addListener(_onSession);
+    api.viewChanged.addListener(_onView);
     _refreshUnread();
     _poll = Timer.periodic(const Duration(seconds: 60), (_) => _refreshUnread());
     _maybeStartPush();
@@ -137,7 +155,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       if (!mounted) return;
       final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
         title: Text('Join ${inv['familyName']}?'),
-        content: Text('${inv['invitedBy']} invited you. You can switch between your families from the top bar.'),
+        content: Text("${inv['invitedBy']} invited you to ${inv['homeName'] ?? 'their family'}. You can be in one family at a time – "
+            "if you're in another family, leave it first (Settings → Family)."),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Join')),
@@ -154,6 +173,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     api.changes.removeListener(_loadFamilyData);
     api.sessionChanged.removeListener(_onSession);
+    api.viewChanged.removeListener(_onView);
     _poll?.cancel();
     super.dispose();
   }
@@ -200,11 +220,16 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     );
     if (!_ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (api.family == null) return const NoFamilyScreen();
-    // Keyed by family: switching family rebuilds every screen with that family's data.
-    final body = IndexedStack(key: ValueKey(api.family!['id']), index: _index, children: [for (final d in _dests) d.page]);
+    final visible = [for (var i = 0; i < _dests.length; i++) if (_shown(i)) i];
+    final index = visible.contains(_index) ? _index : 0;
+    final sel = visible.indexOf(index);
+    // Keyed by family + what's viewed: switching rebuilds every screen with that home's data.
+    final body = IndexedStack(key: ValueKey('${api.family!['id']}|${api.viewing}'), index: index,
+        children: [for (var i = 0; i < _dests.length; i++) _shown(i) ? _dests[i].page : const SizedBox.shrink()]); // hidden tabs don't load
+    void goVisible(int v) => _go(visible[v]);
     return Scaffold(
       appBar: AppBar(
-        title: FamilySwitcher(page: _dests[_index].label),
+        title: HomeSwitcher(page: _label(index)),
         actions: [bell, IconButton(tooltip: 'Settings', onPressed: () => _open(const SettingsScreen()), icon: const Icon(Icons.settings_outlined))],
       ),
       body: Column(children: [
@@ -220,6 +245,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               } catch (_) {}
             }, child: const Text('Exit'))],
           ),
+        if (!api.canEdit)
+          MaterialBanner(
+            backgroundColor: const Color(0xFFEDEDED),
+            leading: const Icon(Icons.visibility_outlined),
+            content: Text("You're looking at ${api.viewedHome?['name'] ?? 'another home'}. Only its members can make changes."),
+            actions: [TextButton(onPressed: () => api.view(null), child: const Text('Back to my home'))],
+          ),
+        if (api.viewingFamily)
+          MaterialBanner(
+            backgroundColor: const Color(0xFFE8F0E0),
+            leading: const Icon(Icons.diversity_3_outlined),
+            content: Text("Family expenses – shared by every home of ${api.family!['name']} (e.g. functions). "
+                "The split ${api.isOwner ? 'is set in' : 'is set by the head of the family in'} Settings → Family."),
+            actions: [TextButton(onPressed: () => api.view(null), child: const Text('My home'))],
+          ),
         if (api.announcement != null)
           MaterialBanner(
             backgroundColor: const Color(0xFFD6E6F5),
@@ -230,10 +270,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         Expanded(child: wide
           ? Row(children: [
               NavigationRail(
-                selectedIndex: _index,
+                selectedIndex: sel,
                 labelType: NavigationRailLabelType.all,
-                onDestinationSelected: _go,
-                destinations: [for (final d in _dests) NavigationRailDestination(icon: Icon(d.icon), label: Text(d.label))],
+                onDestinationSelected: goVisible,
+                destinations: [for (final i in visible) NavigationRailDestination(icon: Icon(_dests[i].icon), label: Text(_label(i)))],
               ),
               const VerticalDivider(width: 1),
               Expanded(child: body),
@@ -243,56 +283,74 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       bottomNavigationBar: wide
           ? null
           : NavigationBar(
-              selectedIndex: _index,
+              selectedIndex: sel,
               labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-              onDestinationSelected: _go,
-              destinations: [for (final d in _dests) NavigationDestination(icon: Icon(d.icon), label: d.label)],
+              onDestinationSelected: goVisible,
+              destinations: [for (final i in visible) NavigationDestination(icon: Icon(_dests[i].icon), label: _label(i))],
             ),
     );
   }
 }
 
 
-/// Top-bar title: the page name with the family underneath; tap to switch / add a family.
-class FamilySwitcher extends StatelessWidget {
-  const FamilySwitcher({super.key, required this.page});
+/// Top-bar title: the page name with the home being viewed underneath; tap to look at another home of
+/// the family or the family's shared expenses.
+class HomeSwitcher extends StatelessWidget {
+  const HomeSwitcher({super.key, required this.page});
   final String page;
 
   @override
   Widget build(BuildContext context) {
     final fam = api.family!;
+    final mine = api.home?['id'];
+    final current = api.viewingFamily ? 'family' : '${api.viewedHome?['id']}';
+    final where = api.viewingFamily ? 'Family expenses' : '${api.viewedHome?['name'] ?? 'Home'}';
     return PopupMenuButton<String>(
-      tooltip: 'Switch family',
+      tooltip: 'Switch home',
       position: PopupMenuPosition.under,
       onSelected: (v) async {
         try {
-          if (v == 'new') {
-            await createFamilyDialog(context);
-          } else if (v == 'join') {
-            await joinFamilyDialog(context);
-          } else if (int.tryParse(v) != fam['id']) {
-            await api.switchFamily(int.parse(v));
+          if (v.startsWith('fam:')) {
+            await api.switchFamily(int.parse(v.substring(4)));
+            await api.view(null);
+          } else {
+            await api.view(v);
           }
         } catch (e) {
           messengerKey.currentState?.showSnackBar(SnackBar(content: Text('$e')));
         }
       },
       itemBuilder: (_) => [
-        for (final f in api.families)
-          PopupMenuItem(value: '${f['id']}', child: Row(children: [
-            Icon(f['id'] == fam['id'] ? Icons.radio_button_checked : Icons.radio_button_unchecked, size: 18),
+        PopupMenuItem(enabled: false, height: 28, child: Text(fam['name'] as String, style: const TextStyle(fontSize: 12))),
+        for (final h in api.homes)
+          PopupMenuItem(value: '${h['id']}', child: Row(children: [
+            Icon('${h['id']}' == current ? Icons.radio_button_checked : Icons.radio_button_unchecked, size: 18),
             const SizedBox(width: 10),
-            Expanded(child: Text(f['name'] as String)),
-            if (f['role'] == 'owner') const Text('owner', style: TextStyle(fontSize: 11, color: Colors.grey)),
+            Expanded(child: Text(h['name'] as String)),
+            if (h['id'] == mine) const Text('your home', style: TextStyle(fontSize: 11, color: Colors.grey)),
+            if (h['ownership'] == 'owned') const Padding(padding: EdgeInsets.only(left: 6), child: Text('owned', style: TextStyle(fontSize: 11, color: Colors.grey))),
           ])),
         const PopupMenuDivider(),
-        const PopupMenuItem(value: 'new', child: Row(children: [Icon(Icons.add_home_outlined, size: 18), SizedBox(width: 10), Text('Create a new family')])),
-        const PopupMenuItem(value: 'join', child: Row(children: [Icon(Icons.group_add_outlined, size: 18), SizedBox(width: 10), Text('Join a family with a code')])),
+        PopupMenuItem(value: 'family', child: Row(children: [
+          Icon(current == 'family' ? Icons.radio_button_checked : Icons.diversity_3_outlined, size: 18),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Family expenses (shared)')),
+        ])),
+        // people who were in several families before "one family per person" can still move between them
+        if (api.families.length > 1) ...[
+          const PopupMenuDivider(),
+          for (final f in api.families.where((f) => f['id'] != fam['id']))
+            PopupMenuItem(value: 'fam:${f['id']}', child: Row(children: [
+              const Icon(Icons.swap_horiz, size: 18), const SizedBox(width: 10), Expanded(child: Text('Switch to ${f['name']}')),
+            ])),
+        ],
       ],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Text(page),
         Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(fam['name'] as String, style: Theme.of(context).textTheme.bodySmall),
+          Icon(api.viewingFamily ? Icons.diversity_3_outlined : Icons.home_outlined, size: 14),
+          const SizedBox(width: 4),
+          Flexible(child: Text('$where · ${fam['name']}', overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
           const Icon(Icons.arrow_drop_down, size: 18),
         ]),
       ]),
@@ -301,17 +359,26 @@ class FamilySwitcher extends StatelessWidget {
 }
 
 Future<void> createFamilyDialog(BuildContext context) async {
-  final ctl = TextEditingController();
-  final name = await showDialog<String>(context: context, builder: (c) => AlertDialog(
-    title: const Text('Create a new family'),
-    content: TextField(controller: ctl, autofocus: true, textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(labelText: 'Family name', hintText: "e.g. Parents' home")),
+  final ctl = TextEditingController(), homeCtl = TextEditingController();
+  final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+    title: const Text('Create a family'),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text("You'll be the head of the family. Add more homes (e.g. parents' home) later in Settings."),
+      const SizedBox(height: 12),
+      TextField(controller: ctl, autofocus: true, textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Family name', hintText: 'e.g. Sharma family')),
+      const SizedBox(height: 12),
+      TextField(controller: homeCtl, textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Your home', hintText: 'e.g. Bengaluru home')),
+    ]),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-      FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('Create')),
+      TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+      FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Create')),
     ],
   ));
-  if (name != null && name.isNotEmpty) await api.applySession(await api.post('/api/families', {'name': name}) as Json);
+  if (ok == true && ctl.text.trim().isNotEmpty) {
+    await api.applySession(await api.post('/api/families', {'name': ctl.text.trim(), if (homeCtl.text.trim().isNotEmpty) 'homeName': homeCtl.text.trim()}) as Json);
+  }
 }
 
 Future<void> joinFamilyDialog(BuildContext context) async {

@@ -34,6 +34,10 @@ Future<bool> editRecord(BuildContext context, {
   Json? record,
   Json initial = const {},
 }) async {
+  if (!api.canEdit && resource != 'homes') { // homes are managed in Settings (the server checks who may)
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Only the members of ${api.viewedHome?['name'] ?? 'this home'} can change this")));
+    return false;
+  }
   final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,

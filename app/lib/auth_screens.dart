@@ -135,7 +135,7 @@ class SignupScreen extends StatefulWidget {
 }
 
 class _SignupScreenState extends State<SignupScreen> {
-  final _family = TextEditingController(), _name = TextEditingController(), _user = TextEditingController(),
+  final _family = TextEditingController(), _home = TextEditingController(), _name = TextEditingController(), _user = TextEditingController(),
       _email = TextEditingController(), _pass = TextEditingController();
   String? _human, _error;
   bool _busy = false;
@@ -148,7 +148,7 @@ class _SignupScreenState extends State<SignupScreen> {
     setState(() { _busy = true; _error = null; });
     try {
       final s = await api.publicPost('/api/signup', {
-        'familyName': _family.text, 'displayName': _name.text, 'username': _user.text,
+        'familyName': _family.text, if (_home.text.trim().isNotEmpty) 'homeName': _home.text.trim(), 'displayName': _name.text, 'username': _user.text,
         'email': _email.text, 'password': _pass.text, 'turnstileToken': _human,
       }) as Json;
       await api.applySession(s);
@@ -160,8 +160,11 @@ class _SignupScreenState extends State<SignupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return _AuthFrame(title: 'Create a family', subtitle: "You'll be its owner and can invite the others.", showBack: true, children: [
+    return _AuthFrame(title: 'Create a family', subtitle: "You'll be the head of the family and can add homes and invite the others.", showBack: true, children: [
       TextField(controller: _family, decoration: const InputDecoration(labelText: 'Family name', hintText: 'e.g. Sharma family'),
+          textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next),
+      _gap(),
+      TextField(controller: _home, decoration: const InputDecoration(labelText: 'Your home', hintText: 'e.g. Bengaluru home (more homes later)'),
           textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next),
       _gap(),
       _AccountFields(name: _name, username: _user, email: _email, password: _pass),
@@ -184,7 +187,7 @@ class JoinScreen extends StatefulWidget {
 class _JoinScreenState extends State<JoinScreen> {
   late final _code = TextEditingController(text: widget.code ?? '');
   final _name = TextEditingController(), _user = TextEditingController(), _email = TextEditingController(), _pass = TextEditingController();
-  String? _familyName, _invitedBy, _human, _error;
+  String? _familyName, _homeName, _invitedBy, _human, _error;
   bool _busy = false;
 
   @override
@@ -198,7 +201,7 @@ class _JoinScreenState extends State<JoinScreen> {
     if (code.length < 6) return;
     try {
       final r = await api.publicGet('/api/invites/${Uri.encodeComponent(code)}') as Json;
-      if (mounted) setState(() { _familyName = r['familyName'] as String?; _invitedBy = r['invitedBy'] as String?; _error = null; });
+      if (mounted) setState(() { _familyName = r['familyName'] as String?; _homeName = r['homeName'] as String?; _invitedBy = r['invitedBy'] as String?; _error = null; });
     } catch (e) {
       if (mounted) setState(() { _familyName = null; _error = '$e'; });
     }
@@ -226,7 +229,7 @@ class _JoinScreenState extends State<JoinScreen> {
   Widget build(BuildContext context) {
     return _AuthFrame(
       title: _familyName == null ? 'Join a family' : 'Join $_familyName',
-      subtitle: _invitedBy == null ? 'Enter the invite code you were sent.' : '$_invitedBy invited you.',
+      subtitle: _invitedBy == null ? 'Enter the invite code you were sent.' : '$_invitedBy invited you${_homeName != null ? ' to $_homeName' : ''}.',
       showBack: true,
       children: [
         TextField(controller: _code, decoration: InputDecoration(labelText: 'Invite code',

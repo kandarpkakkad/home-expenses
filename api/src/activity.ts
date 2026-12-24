@@ -10,6 +10,7 @@ const SECTION: Record<string, string> = {
   helpers: "Helpers",
   helper_payments: "Helper pay",
   rent_terms: "Rent agreement",
+  rentals: "Rented places",
   homes: "Homes",
   settlements: "Settle-ups",
 };
@@ -38,7 +39,8 @@ function label(resource: string, r: Row): string {
     case "helper_payments": return `${r.role} pay for ${monthName(r.month)}`;
     case "helpers": return String(r.role);
     case "rent_terms": return `rent period ${r.start_date} – ${r.end_date}`;
-    case "homes": return String(r.nickname);
+    case "rentals": return String(r.nickname);
+    case "homes": return String(r.name);
     case "settlements": return `a settle-up: ${r.from_name} paid ${r.to_name} ${rupees(r.amount)}`;
     default: return String(r.item ?? `#${r.id}`);
   }

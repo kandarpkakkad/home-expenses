@@ -2,7 +2,7 @@
 
 import { notifyOthers } from "./push";
 
-export interface Term { id: number; home_id: number | null; start_date: string; end_date: string; monthly_rent: number; due_day: number; notes?: string | null }
+export interface Term { id: number; rental_id: number | null; start_date: string; end_date: string; monthly_rent: number; due_day: number; notes?: string | null }
 type Row = Record<string, unknown>;
 
 // ---- date helpers (all dates are plain YYYY-MM-DD strings, compared lexically) ----
@@ -35,8 +35,9 @@ export function todayIST(now = new Date()): string {
   return ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
 }
 
-export async function loadTerms(db: D1Database, fam: number): Promise<Term[]> {
-  const { results } = await db.prepare(`SELECT * FROM rent_terms WHERE family_id = ? ORDER BY start_date`).bind(fam).all<Term>();
+/** A home's rent periods (all its rentals). */
+export async function loadTerms(db: D1Database, home: number): Promise<Term[]> {
+  const { results } = await db.prepare(`SELECT * FROM rent_terms WHERE home_id = ? ORDER BY start_date`).bind(home).all<Term>();
   return results;
 }
 
@@ -81,29 +82,29 @@ export function monthRent(ym: string, terms: Term[]) {
  * Make each home's Rent rows match its rent periods. Unpaid months are created / updated / removed;
  * months already PAID or PARTIALLY PAID (or with money paid) are never touched.
  */
-export async function syncRentSchedule(db: D1Database, fam: number): Promise<{ added: number; updated: number; removed: number }> {
-  const allTerms = await loadTerms(db, fam);
-  const { results: rows } = await db.prepare(`SELECT * FROM rental_payments WHERE family_id = ? AND type = 'Rent'`).bind(fam).all<Row>();
+export async function syncRentSchedule(db: D1Database, fam: number, home: number): Promise<{ added: number; updated: number; removed: number }> {
+  const allTerms = await loadTerms(db, home);
+  const { results: rows } = await db.prepare(`SELECT * FROM rental_payments WHERE home_id = ? AND type = 'Rent'`).bind(home).all<Row>();
   const key = (home: unknown, ym: string) => `${home ?? "none"}:${ym}`;
   const existing = new Map<string, Row>();
-  for (const r of rows) if (r.from_date) existing.set(key(r.home_id, String(r.from_date).slice(0, 7)), r);
+  for (const r of rows) if (r.from_date) existing.set(key(r.rental_id, String(r.from_date).slice(0, 7)), r);
   const locked = (r: Row) => r.status !== "TO PAY" || r.amount_paid != null;
 
   const stmts: D1PreparedStatement[] = [];
   let added = 0, updated = 0, removed = 0;
   const wanted = new Set<string>();
-  const homes = [...new Set(allTerms.map((t) => t.home_id))];
-  for (const home of homes) {
-    const terms = allTerms.filter((t) => t.home_id === home);
+  const rentals = [...new Set(allTerms.map((t) => t.rental_id))];
+  for (const rental of rentals) {
+    const terms = allTerms.filter((t) => t.rental_id === rental);
     for (const ym of agreementOf(terms)?.months ?? []) {
       const mr = monthRent(ym, terms);
       if (!mr) continue;
-      wanted.add(key(home, ym));
+      wanted.add(key(rental, ym));
       const item = `Rent – ${monthName(ym)}${mr.partial ? " (part month)" : ""}`;
-      const ex = existing.get(key(home, ym));
+      const ex = existing.get(key(rental, ym));
       if (!ex) {
-        stmts.push(db.prepare(`INSERT INTO rental_payments (family_id, home_id, item, type, from_date, to_date, amount, status, notes) VALUES (?, ?, ?, 'Rent', ?, ?, ?, 'TO PAY', ?)`)
-          .bind(fam, home, item, mr.from, mr.to, mr.amount, mr.note));
+        stmts.push(db.prepare(`INSERT INTO rental_payments (family_id, home_id, rental_id, item, type, from_date, to_date, amount, status, notes) VALUES (?, ?, ?, ?, 'Rent', ?, ?, ?, 'TO PAY', ?)`)
+          .bind(fam, home, rental, item, mr.from, mr.to, mr.amount, mr.note));
         added++;
       } else if (!locked(ex) && (ex.item !== item || ex.from_date !== mr.from || ex.to_date !== mr.to || ex.amount !== mr.amount || (mr.note && ex.notes !== mr.note))) {
         stmts.push(db.prepare(`UPDATE rental_payments SET item = ?, from_date = ?, to_date = ?, amount = ?, notes = COALESCE(?, notes), updated_at = datetime('now') WHERE id = ?`)
@@ -122,29 +123,37 @@ export async function syncRentSchedule(db: D1Database, fam: number): Promise<{ a
   return { added, updated, removed };
 }
 
-export interface HomeCycle extends Row { id: number; nickname: string; start: string | null; end: string | null; months: string[] }
+export interface RentalCycle extends Row { id: number; nickname: string; start: string | null; end: string | null; months: string[] }
 
-/** The family's homes with their rental cycle (first → last day of their rent periods) and which is current. */
-export async function homesWithCycles(db: D1Database, fam: number): Promise<{ homes: HomeCycle[]; currentHomeId: number | null }> {
-  const terms = await loadTerms(db, fam);
-  const { results } = await db.prepare(`SELECT * FROM homes WHERE family_id = ? ORDER BY id`).bind(fam).all<Row>();
+/** A home's rentals (rented places) with their cycle (first → last day of their rent periods) and which is current. */
+export async function rentalsWithCycles(db: D1Database, home: number): Promise<{ rentals: RentalCycle[]; currentRentalId: number | null }> {
+  const terms = await loadTerms(db, home);
+  const { results } = await db.prepare(`SELECT * FROM rentals WHERE home_id = ? ORDER BY id`).bind(home).all<Row>();
   const today = todayIST();
-  const homes: HomeCycle[] = results.map((h) => {
-    const ag = agreementOf(terms.filter((t) => t.home_id === h.id));
+  const homes: RentalCycle[] = results.map((h) => {
+    const ag = agreementOf(terms.filter((t) => t.rental_id === h.id));
     return { ...h, id: Number(h.id), nickname: String(h.nickname), start: ag?.start ?? null, end: ag?.end ?? null, months: ag?.months ?? [] };
   });
   const current = homes.find((h) => h.start && h.end && h.start <= today && today <= h.end)
     ?? [...homes].filter((h) => h.end && h.start! <= today).sort((a, b) => (a.end! < b.end! ? 1 : -1))[0]  // most recent past home
     ?? [...homes].filter((h) => h.start).sort((a, b) => (a.start! > b.start! ? 1 : -1))[0]               // a future home
     ?? homes[homes.length - 1] ?? null;
-  return { homes, currentHomeId: current?.id ?? null };
+  return { rentals: homes, currentRentalId: current?.id ?? null };
 }
 
 /** One payment row per helper per month of the agreement (from their start month, else the first full month). */
-export async function syncHelperSchedule(db: D1Database, fam: number) {
-  const ag = agreementOf(await loadTerms(db, fam));
-  if (!ag) return;
-  const { results: helpers } = await db.prepare(`SELECT role, start_date FROM helpers WHERE family_id = ?`).bind(fam).all<{ role: string; start_date: string | null }>();
+export async function syncHelperSchedule(db: D1Database, fam: number, home: number) {
+  // Rented home: the rent agreement's months. Owned home (or no agreement): rolling – up to next month
+  // (the daily job keeps extending it).
+  let ag = agreementOf(await loadTerms(db, home));
+  if (!ag) {
+    const t = todayIST();
+    const next = nextMonth(t.slice(0, 7));
+    const first = await db.prepare(`SELECT MIN(COALESCE(start_date, date(updated_at))) s FROM helpers WHERE home_id = ?`).bind(home).first<{ s: string | null }>();
+    const start = `${(first?.s ?? t).slice(0, 7)}-01`;
+    ag = { start, end: `${next}-28`, months: monthsBetween(start, `${next}-01`) };
+  }
+  const { results: helpers } = await db.prepare(`SELECT role, start_date FROM helpers WHERE home_id = ?`).bind(home).all<{ role: string; start_date: string | null }>();
   const firstFull = ag.start.endsWith("-01") ? ag.start.slice(0, 7) : ag.months[1] ?? ag.months[0];
   const last = ag.end.slice(0, 7);
   const stmts: D1PreparedStatement[] = [];
@@ -152,12 +161,12 @@ export async function syncHelperSchedule(db: D1Database, fam: number) {
     const first = h.start_date ? max(h.start_date.slice(0, 7), ag.start.slice(0, 7)) : firstFull;
     for (const ym of ag.months) {
       if (ym >= first && ym <= last) {
-        stmts.push(db.prepare(`INSERT OR IGNORE INTO helper_payments (family_id, month, role, status) VALUES (?, ?, ?, 'TO PAY')`).bind(fam, ym, h.role));
+        stmts.push(db.prepare(`INSERT OR IGNORE INTO helper_payments (family_id, home_id, month, role, status) VALUES (?, ?, ?, ?, 'TO PAY')`).bind(fam, home, ym, h.role));
       }
     }
     // drop untouched rows outside the range (e.g. after shortening the agreement)
-    stmts.push(db.prepare(`DELETE FROM helper_payments WHERE family_id = ? AND role = ? AND (month < ? OR month > ?)
-      AND status = 'TO PAY' AND amount_paid IS NULL AND paid_on IS NULL AND paid_by IS NULL AND notes IS NULL`).bind(fam, h.role, first, last));
+    stmts.push(db.prepare(`DELETE FROM helper_payments WHERE home_id = ? AND role = ? AND (month < ? OR month > ?)
+      AND status = 'TO PAY' AND amount_paid IS NULL AND paid_on IS NULL AND paid_by IS NULL AND notes IS NULL`).bind(home, h.role, first, last));
   }
   if (stmts.length) await db.batch(stmts);
 }
@@ -173,23 +182,23 @@ const dueDate = (ym: string, day: number) => { const [y, m] = ym.split("-").map(
  * Rent is paid in arrears: rent FOR December is due by the pay-by day IN January.
  * Helper pay for a month is due by their pay-by day in that same month.
  */
-export async function dueFor(db: D1Database, fam: number, ym: string): Promise<DueItem[]> {
-  const terms = await loadTerms(db, fam);
+export async function dueFor(db: D1Database, home: number, ym: string): Promise<DueItem[]> {
+  const terms = await loadTerms(db, home);
   const items: DueItem[] = [];
 
-  const rent = await db.prepare(`SELECT * FROM rental_payments WHERE family_id = ? AND type = 'Rent' AND status != 'PAID' AND substr(from_date, 1, 7) <= ?`)
-    .bind(fam, prevMonth(ym)).all<Row>();
+  const rent = await db.prepare(`SELECT * FROM rental_payments WHERE home_id = ? AND type = 'Rent' AND status != 'PAID' AND substr(from_date, 1, 7) <= ?`)
+    .bind(home, prevMonth(ym)).all<Row>();
   for (const r of rent.results) {
     const from = String(r.from_date), rentMonth = from.slice(0, 7), payMonth = nextMonth(rentMonth);
-    const term = terms.find((t) => t.start_date <= from && from <= t.end_date) ?? terms[0];
+    const term = terms.find((t) => t.rental_id === r.rental_id && t.start_date <= from && from <= t.end_date) ?? terms[0];
     const left = Number(r.amount ?? 0) - Number(r.amount_paid ?? 0);
     items.push({ kind: "rent", label: `Rent for ${monthName(rentMonth)}`, month: rentMonth, amount: left,
       due: dueDate(payMonth, term?.due_day ?? 5), from: `${payMonth}-01`, status: String(r.status) });
   }
 
   const hp = await db.prepare(`SELECT p.month, p.role, p.status, p.amount_paid, COALESCE(p.amount_due, h.monthly_pay) AS due_amt, h.due_day
-      FROM helper_payments p JOIN helpers h ON h.role = p.role AND h.family_id = p.family_id
-      WHERE p.family_id = ? AND p.month <= ? AND p.status != 'PAID'`).bind(fam, ym).all<Row>();
+      FROM helper_payments p JOIN helpers h ON h.role = p.role AND h.home_id = p.home_id
+      WHERE p.home_id = ? AND p.month <= ? AND p.status != 'PAID'`).bind(home, ym).all<Row>();
   for (const p of hp.results) {
     if (p.due_day == null) continue; // no pay-by day set → no reminder
     const m = String(p.month);
@@ -201,27 +210,28 @@ export async function dueFor(db: D1Database, fam: number, ym: string): Promise<D
 }
 
 /** Items to remind about today: inside their window (1st / start of the period → due date) and not paid. */
-export async function dueToday(db: D1Database, fam: number, today = todayIST()): Promise<DueItem[]> {
-  return (await dueFor(db, fam, today.slice(0, 7))).filter((i) => i.from <= today && today <= i.due);
+export async function dueToday(db: D1Database, home: number, today = todayIST()): Promise<DueItem[]> {
+  return (await dueFor(db, home, today.slice(0, 7))).filter((i) => i.from <= today && today <= i.due);
 }
 
 export const describeDue = (i: DueItem) =>
   `${i.label}${i.amount > 0 ? ` – ${rupees(i.amount)}${i.status === "PARTIALLY PAID" ? " left" : ""}` : ""} due by ${dayMonth(i.due)}`;
 
-/** Daily job: for every family, one combined reminder (feed + push to its members) if anything is due. */
+/** Daily job: for every home, one combined reminder (feed + push to that home's members) if anything is due. */
 export async function runReminders(db: D1Database, fcm: string | undefined, now = new Date()) {
   const today = todayIST(now);
-  const { results: fams } = await db.prepare(`SELECT id FROM families`).all<{ id: number }>();
+  const { results: homes } = await db.prepare(`SELECT id, family_id FROM homes`).all<{ id: number; family_id: number }>();
   const out: Record<number, unknown> = {};
-  for (const { id: fam } of fams) {
-    const items = await dueToday(db, fam, today);
-    if (!items.length) { out[fam] = { sent: false, items: 0 }; continue; }
+  for (const { id: home, family_id: fam } of homes) {
+    await syncHelperSchedule(db, fam, home).catch((e) => console.error("helper rows", home, e)); // keep monthly rows rolling
+    const items = await dueToday(db, home, today);
+    if (!items.length) { out[home] = { sent: false, items: 0 }; continue; }
     const summary = `Reminder: ${items.map(describeDue).join("; ")}`;
-    const ins = await db.prepare(`INSERT OR IGNORE INTO reminder_log (family_id, day, summary) VALUES (?, ?, ?)`).bind(fam, today, summary).run();
-    if (!ins.meta.changes) { out[fam] = { sent: false, items: items.length, reason: "already sent today" }; continue; }
-    await db.prepare(`INSERT INTO activity (family_id, user_id, actor, action, resource, summary) VALUES (?, NULL, 'Reminder', 'reminder', 'reminders', ?)`).bind(fam, summary).run();
-    await notifyOthers(db, fcm, fam, -1, items.length === 1 ? "Payment due" : `${items.length} payments due`, items.map(describeDue).join("\n"), "/");
-    out[fam] = { sent: true, items: items.length };
+    const ins = await db.prepare(`INSERT OR IGNORE INTO reminder_log (home_id, day, summary) VALUES (?, ?, ?)`).bind(home, today, summary).run();
+    if (!ins.meta.changes) { out[home] = { sent: false, items: items.length, reason: "already sent today" }; continue; }
+    await db.prepare(`INSERT INTO activity (family_id, home_id, user_id, actor, action, resource, summary) VALUES (?, ?, NULL, 'Reminder', 'reminder', 'reminders', ?)`).bind(fam, home, summary).run();
+    await notifyOthers(db, fcm, home, -1, items.length === 1 ? "Payment due" : `${items.length} payments due`, items.map(describeDue).join("\n"), "/");
+    out[home] = { sent: true, items: items.length };
   }
   return out;
 }

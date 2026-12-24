@@ -6,19 +6,19 @@ import 'api.dart';
 import 'edit_sheet.dart';
 import 'format.dart';
 
-/// The family's homes (rental cycles) and which one is current – loaded by the app shell
-/// from /api/agreement. Screens default to the current home; older homes are a tap away.
-List<Json> _homes = const [];
-int? _currentHomeId;
-List<Json> get homes => _homes;
-int? get currentHomeId => _currentHomeId;
-Json? homeById(int? id) => _homes.where((h) => h['id'] == id).firstOrNull;
-void setHomes(List<Json> list, int? current) {
-  _homes = List.unmodifiable(list);
-  _currentHomeId = current;
+/// The family's rentals (rental cycles) and which one is current – loaded by the app shell
+/// from /api/agreement. Screens default to the current rented place; older places are a tap away.
+List<Json> _rentals = const [];
+int? _currentRentalId;
+List<Json> get rentals => _rentals;
+int? get currentRentalId => _currentRentalId;
+Json? rentalById(int? id) => _rentals.where((h) => h['id'] == id).firstOrNull;
+void setRentals(List<Json> list, int? current) {
+  _rentals = List.unmodifiable(list);
+  _currentRentalId = current;
 }
 
-final homeFields = [
+final rentalFields = [
   const Field('nickname', 'Nickname', FieldType.text, required: true),
   const Field('address_line', 'Flat / building', FieldType.text),
   const Field('area', 'Area', FieldType.text),
@@ -30,10 +30,10 @@ final homeFields = [
   const Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
 
-String homeAddress(Json h) => [h['address_line'], h['area'], [h['city'], h['pincode']].where((x) => x != null && '$x'.isNotEmpty).join(' ')]
+String placeAddress(Json h) => [h['address_line'], h['area'], [h['city'], h['pincode']].where((x) => x != null && '$x'.isNotEmpty).join(' ')]
     .where((x) => x != null && '$x'.trim().isNotEmpty).join(', ');
 
-String homeCycle(Json h) => h['start'] == null ? 'No rent periods yet' : '${dateLabel(h['start'] as String)} – ${dateLabel(h['end'] as String)}';
+String rentalCycle(Json h) => h['start'] == null ? 'No rent periods yet' : '${dateLabel(h['start'] as String)} – ${dateLabel(h['end'] as String)}';
 
 Future<void> openLink(BuildContext context, String url) async {
   if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && context.mounted) showError(context, "Couldn't open $url");
@@ -42,7 +42,7 @@ Future<void> openLink(BuildContext context, String url) async {
 Future<void> callNumber(BuildContext context, String phone) => openLink(context, 'tel:${phone.replaceAll(RegExp(r'[^0-9+]'), '')}');
 
 /// Asks for the location once and saves a Google Maps pin for the home.
-Future<void> pinMyLocation(BuildContext context, Json home) async {
+Future<void> pinMyLocation(BuildContext context, Json home, {String resource = 'rentals'}) async {
   try {
     var perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
@@ -52,9 +52,22 @@ Future<void> pinMyLocation(BuildContext context, Json home) async {
     }
     final p = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high));
     final url = 'https://www.google.com/maps?q=${p.latitude.toStringAsFixed(6)},${p.longitude.toStringAsFixed(6)}';
-    await api.put('/api/homes/${home['id']}', {'map_url': url});
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Map pin saved for this home')));
+    await api.put('/api/$resource/${home['id']}', {'map_url': url});
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Map pin saved')));
   } catch (e) {
     if (context.mounted) showError(context, "Couldn't get your location: $e");
   }
 }
+
+/// A home of the family (household): name, rented or owned, and – for an owned home – its address and map pin.
+/// (A rented home's address lives with its rented place on the Rent screen.)
+final homeFields = [
+  const Field('name', 'Home name (e.g. Bengaluru home)', FieldType.text, required: true),
+  const Field('ownership', 'Rented or owned', FieldType.choice, options: ['rented', 'owned'], required: true),
+  const Field('address_line', 'Flat / building (owned homes)', FieldType.text),
+  const Field('area', 'Area', FieldType.text),
+  const Field('city', 'City', FieldType.text),
+  const Field('pincode', 'PIN code', FieldType.text),
+  const Field('map_url', 'Google Maps link', FieldType.text),
+  const Field('notes', 'Notes', FieldType.text, multiline: true),
+];

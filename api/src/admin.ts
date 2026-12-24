@@ -144,6 +144,7 @@ export async function adminRoutes(req: Request, env: FamilyEnv & { FCM_SERVICE_A
       const { results } = await db.prepare(`SELECT f.id, f.name, f.created_at AS createdAt,
           (SELECT COUNT(*) FROM memberships m WHERE m.family_id = f.id) AS members,
           (SELECT u.display_name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.family_id = f.id AND m.role = 'owner' LIMIT 1) AS owner,
+          (SELECT COUNT(*) FROM homes h WHERE h.family_id = f.id) AS homes,
           (SELECT MAX(created_at) FROM activity a WHERE a.family_id = f.id) AS lastActivity
           FROM families f WHERE lower(f.name) LIKE ? ORDER BY f.id DESC LIMIT 500`).bind(q).all();
       return Response.json(results);
@@ -151,8 +152,8 @@ export async function adminRoutes(req: Request, env: FamilyEnv & { FCM_SERVICE_A
     if (method === "GET" && id && !action) {
       const f = await db.prepare(`SELECT id, name, created_at AS createdAt FROM families WHERE id = ?`).bind(int(id)).first();
       if (!f) throw new HttpError(404, "Not found");
-      const { results: members } = await db.prepare(`SELECT u.id AS userId, u.display_name AS name, u.username, u.email, m.role, m.income_share AS share, u.disabled
-          FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.family_id = ? ORDER BY m.role = 'owner' DESC, m.joined_at`).bind(int(id)).all();
+      const { results: members } = await db.prepare(`SELECT u.id AS userId, u.display_name AS name, u.username, u.email, m.role, m.income_share AS share, u.disabled, h.name AS home
+          FROM memberships m JOIN users u ON u.id = m.user_id LEFT JOIN homes h ON h.id = m.home_id WHERE m.family_id = ? ORDER BY m.role = 'owner' DESC, m.joined_at`).bind(int(id)).all();
       const counts = await db.prepare(`SELECT (SELECT COUNT(*) FROM setup_items WHERE family_id = ?1) setup, (SELECT COUNT(*) FROM rental_payments WHERE family_id = ?1) rental,
           (SELECT COUNT(*) FROM bills WHERE family_id = ?1) bills, (SELECT COUNT(*) FROM household_expenses WHERE family_id = ?1) household,
           (SELECT COUNT(*) FROM helper_payments WHERE family_id = ?1) helpers`).bind(int(id)).first();

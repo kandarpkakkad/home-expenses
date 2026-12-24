@@ -36,8 +36,8 @@ const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const sql = `INSERT INTO users (username, display_name, password_hash, income_share)
 VALUES (${q(username.toLowerCase())}, ${q(displayName)}, ${q(hash)}, ${Number(share)})
 ON CONFLICT(username) DO UPDATE SET display_name = excluded.display_name, password_hash = excluded.password_hash, income_share = excluded.income_share;
-INSERT INTO memberships (user_id, family_id, role, income_share)
-SELECT id, ${family}, ${q(role)}, ${Number(share)} FROM users WHERE username = ${q(username.toLowerCase())} AND EXISTS (SELECT 1 FROM families WHERE id = ${family})
+INSERT INTO memberships (user_id, family_id, home_id, role, income_share)
+SELECT id, ${family}, (SELECT MIN(id) FROM homes WHERE family_id = ${family}), ${q(role)}, ${Number(share)} FROM users WHERE username = ${q(username.toLowerCase())} AND EXISTS (SELECT 1 FROM families WHERE id = ${family})
 ON CONFLICT(user_id, family_id) DO UPDATE SET role = excluded.role, income_share = excluded.income_share;`;
 
 execFileSync("npx", ["wrangler", "d1", "execute", "home-expenses", remote ? "--remote" : "--local", "--command", sql], { stdio: ["ignore", "ignore", "inherit"] });

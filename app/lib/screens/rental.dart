@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../edit_sheet.dart';
 import '../format.dart';
-import '../homes.dart';
+import '../rentals.dart';
 import '../live.dart';
 
 const payStatuses = ['TO PAY', 'PARTIALLY PAID', 'PAID'];
@@ -30,7 +30,7 @@ final termFields = [
   const Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
 
-/// Rent: one home (rental cycle) at a time – the current one by default; previous homes are a tap away.
+/// Rent: one rented place (rental cycle) at a time – the current one by default; previous rentals are a tap away.
 class RentalScreen extends StatefulWidget {
   const RentalScreen({super.key});
   @override
@@ -40,21 +40,21 @@ class RentalScreen extends StatefulWidget {
 class _RentalScreenState extends State<RentalScreen> {
   int? _homeId; // null = the current home
 
-  int? get _selected => homeById(_homeId)?['id'] as int? ?? currentHomeId;
+  int? get _selected => rentalById(_homeId)?['id'] as int? ?? currentRentalId;
 
   Future<(List<Json>, List<Json>)> _load() async {
     final h = _selected;
     if (h == null) return (const <Json>[], const <Json>[]);
-    final r = await Future.wait([api.get('/api/rental_payments?home=$h'), api.get('/api/rent_terms?home=$h')]);
+    final r = await Future.wait([api.get('/api/rental_payments?rental=$h'), api.get('/api/rent_terms?rental=$h')]);
     return ((r[0] as List).cast<Json>(), (r[1] as List).cast<Json>());
   }
 
   Future<void> _newHome() async {
-    final before = homes.map((h) => h['id']).toSet();
-    final saved = await editRecord(context, resource: 'homes', title: 'home', fields: homeFields);
+    final before = rentals.map((h) => h['id']).toSet();
+    final saved = await editRecord(context, resource: 'rentals', title: 'rented place', fields: rentalFields);
     if (!saved) return;
-    await Future<void>.delayed(const Duration(milliseconds: 600)); // the shell reloads the homes list
-    final added = homes.where((h) => !before.contains(h['id'])).firstOrNull;
+    await Future<void>.delayed(const Duration(milliseconds: 600)); // the shell reloads the rentals list
+    final added = rentals.where((h) => !before.contains(h['id'])).firstOrNull;
     if (added != null && mounted) {
       setState(() => _homeId = added['id'] as int);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Home added – now add its rent period')));
@@ -63,21 +63,21 @@ class _RentalScreenState extends State<RentalScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final home = homeById(_selected);
+    final home = rentalById(_selected);
     return Scaffold(
-      floatingActionButton: home == null ? null : FloatingActionButton.extended(
+      floatingActionButton: home == null || !api.canEdit ? null : FloatingActionButton.extended(
         onPressed: () => editRecord(context, resource: 'rental_payments', title: 'rental payment', fields: rentalFields,
-            initial: {'home_id': home['id'], 'type': 'One-time', 'status': 'TO PAY', 'refundable': 0}),
+            initial: {'rental_id': home['id'], 'type': 'One-time', 'status': 'TO PAY', 'refundable': 0}),
         icon: const Icon(Icons.add), label: const Text('Add'),
       ),
       body: home == null
           ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.home_outlined, size: 48),
               const SizedBox(height: 8),
-              const Text('No rented home yet', style: TextStyle(fontSize: 18)),
-              const Text('Add your home to track rent, deposit and reminders.', textAlign: TextAlign.center),
+              const Text('No rented place yet', style: TextStyle(fontSize: 18)),
+              const Text('Add the place you rent to track rent, deposit, landlord and reminders.', textAlign: TextAlign.center),
               const SizedBox(height: 16),
-              FilledButton.icon(onPressed: _newHome, icon: const Icon(Icons.add_home_outlined), label: const Text('Add your home')),
+              FilledButton.icon(onPressed: _newHome, icon: const Icon(Icons.add_home_outlined), label: const Text('Add the rented place')),
             ])))
           : Live<(List<Json>, List<Json>)>(
               key: ValueKey(home['id']),
@@ -86,16 +86,16 @@ class _RentalScreenState extends State<RentalScreen> {
                 final (rows, terms) = data;
                 final total = rows.fold<num>(0, (a, r) => a + (asNum(r['amount']) ?? 0));
                 final paid = rows.fold<num>(0, (a, r) => a + (asNum(r['amount_paid']) ?? 0));
-                final others = homes.where((h) => h['id'] != home['id']).toList();
+                final others = rentals.where((h) => h['id'] != home['id']).toList();
                 return PageBody(children: [
-                  _HomeCard(home: home, isCurrent: home['id'] == currentHomeId),
+                  _HomeCard(home: home, isCurrent: home['id'] == currentRentalId),
                   _AgreementCard(home: home, terms: terms),
                   Card(
                     margin: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Wrap(spacing: 24, runSpacing: 8, children: [
-                        _stat(context, 'Total for this home', money(total)),
+                        _stat(context, 'Total for this place', money(total)),
                         _stat(context, 'Paid so far', money(paid)),
                         _stat(context, 'Still to pay', money(total - paid)),
                       ]),
@@ -137,19 +137,19 @@ class _RentalScreenState extends State<RentalScreen> {
                         ExpansionTile(
                           key: const PageStorageKey('other-homes'),
                           leading: const Icon(Icons.history),
-                          title: Text(home['id'] == currentHomeId ? 'Previous homes (${others.length})' : 'Other homes (${others.length})'),
+                          title: Text(home['id'] == currentRentalId ? 'Previous places (${others.length})' : 'Other places (${others.length})'),
                           children: [
                             for (final h in others)
                               ListTile(
-                                leading: Icon(h['id'] == currentHomeId ? Icons.home : Icons.home_outlined),
-                                title: Text('${h['nickname']}${h['id'] == currentHomeId ? ' (current)' : ''}'),
-                                subtitle: Text([homeCycle(h), homeAddress(h)].where((x) => x.isNotEmpty).join(' · ')),
+                                leading: Icon(h['id'] == currentRentalId ? Icons.home : Icons.home_outlined),
+                                title: Text('${h['nickname']}${h['id'] == currentRentalId ? ' (current)' : ''}'),
+                                subtitle: Text([rentalCycle(h), placeAddress(h)].where((x) => x.isNotEmpty).join(' · ')),
                                 onTap: () => setState(() => _homeId = h['id'] as int),
                               ),
                           ],
                         ),
-                      ListTile(leading: const Icon(Icons.add_home_outlined), title: const Text('Move to a new home'),
-                          subtitle: const Text('Starts a new rental cycle; this home stays in "Previous homes"'), onTap: _newHome),
+                      ListTile(leading: const Icon(Icons.add_home_outlined), title: const Text('Moving? Add the new place'),
+                          subtitle: const Text('Starts a new rental cycle; this place stays under "Previous places"'), onTap: _newHome),
                     ]),
                   ),
                 ]);
@@ -166,7 +166,7 @@ class _HomeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final address = homeAddress(home);
+    final address = placeAddress(home);
     final phone = home['landlord_phone'] as String?;
     final map = home['map_url'] as String?;
     return Card(
@@ -178,12 +178,12 @@ class _HomeCard extends StatelessWidget {
             Icon(isCurrent ? Icons.home : Icons.home_outlined, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 8),
             Expanded(child: Text('${home['nickname']}', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600))),
-            Chip(label: Text(isCurrent ? 'Current home' : 'Previous home'), visualDensity: VisualDensity.compact),
-            IconButton(tooltip: 'Edit home', icon: const Icon(Icons.edit_outlined),
-                onPressed: () => editRecord(context, resource: 'homes', title: 'home', fields: homeFields, record: home)),
+            Chip(label: Text(isCurrent ? 'Current place' : 'Previous place'), visualDensity: VisualDensity.compact),
+            IconButton(tooltip: 'Edit place', icon: const Icon(Icons.edit_outlined),
+                onPressed: () => editRecord(context, resource: 'rentals', title: 'rented place', fields: rentalFields, record: home)),
           ]),
           if (address.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 32, top: 2), child: Text(address)),
-          Padding(padding: const EdgeInsets.only(left: 32, top: 2), child: Text(homeCycle(home), style: Theme.of(context).textTheme.bodySmall)),
+          Padding(padding: const EdgeInsets.only(left: 32, top: 2), child: Text(rentalCycle(home), style: Theme.of(context).textTheme.bodySmall)),
           const SizedBox(height: 6),
           Wrap(spacing: 4, runSpacing: 4, children: [
             if (home['landlord_name'] != null || phone != null)
@@ -215,12 +215,12 @@ class _AgreementCard extends StatelessWidget {
     Map<String, dynamic> nextTerm() {
       if (last == null) {
         final now = DateTime.now();
-        return {'home_id': home['id'], 'start_date': ymd(now), 'end_date': ymd(DateTime(now.year + 1, now.month, now.day).subtract(const Duration(days: 1))), 'due_day': 5};
+        return {'rental_id': home['id'], 'start_date': ymd(now), 'end_date': ymd(DateTime(now.year + 1, now.month, now.day).subtract(const Duration(days: 1))), 'due_day': 5};
       }
       final end = DateTime.parse(last['end_date'] as String);
       final start = end.add(const Duration(days: 1));
       return {
-        'home_id': home['id'],
+        'rental_id': home['id'],
         'start_date': ymd(start),
         'end_date': ymd(DateTime(start.year + 1, start.month, start.day).subtract(const Duration(days: 1))),
         'monthly_rent': last['monthly_rent'],

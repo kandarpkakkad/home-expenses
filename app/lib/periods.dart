@@ -11,7 +11,7 @@ const periodNames = {
   PeriodKind.quarter: 'Quarter',
   PeriodKind.half: 'Half-year',
   PeriodKind.year: 'Year',
-  PeriodKind.home: 'Home',
+  PeriodKind.home: 'Rental',
 };
 
 class Period {
@@ -59,7 +59,7 @@ Period shiftPeriod(Period p, int dir, int fyStart) {
 }
 
 /// A home's rental cycle as a period (null if it has no rent periods yet).
-Period? homePeriod(Map<String, dynamic> home) {
+Period? rentalPeriod(Map<String, dynamic> home) {
   if (home['start'] == null || home['end'] == null) return null;
   final s = DateTime.parse(home['start'] as String), e = DateTime.parse(home['end'] as String);
   return Period(PeriodKind.home, s, e, '${home['nickname']} · ${_monYear.format(s)} – ${_monYear.format(e)}', homeId: home['id'] as int?);

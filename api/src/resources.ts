@@ -9,12 +9,13 @@ export interface Resource {
   required: string[];
   orderBy: string;
   monthColumn?: string; // supports ?month=YYYY-MM filtering
-  homeColumn?: string;  // supports ?home=<id> (or ?home=none) filtering
+  rentalColumn?: string; // supports ?rental=<id> (or ?rental=none) filtering
+  familyLevel?: boolean; // also usable for family-level entries (home_id NULL), e.g. family functions
 }
 
 export const RESOURCES: Record<string, Resource> = {
-  homes: {
-    table: "homes",
+  rentals: {
+    table: "rentals",
     columns: { nickname: "text", address_line: "text", area: "text", city: "text", pincode: "text",
       landlord_name: "text", landlord_phone: "text", map_url: "text", notes: "text" },
     required: ["nickname"],
@@ -25,27 +26,28 @@ export const RESOURCES: Record<string, Resource> = {
     columns: { from_name: "text", to_name: "text", amount: "int", date: "date", notes: "text" },
     required: ["from_name", "to_name", "amount", "date"],
     orderBy: "date DESC, id DESC",
+    familyLevel: true,
   },
   rent_terms: {
     table: "rent_terms",
-    columns: { home_id: "int", start_date: "date", end_date: "date", monthly_rent: "int", due_day: "int", notes: "text" },
-    required: ["home_id", "start_date", "end_date", "monthly_rent", "due_day"],
+    columns: { rental_id: "int", start_date: "date", end_date: "date", monthly_rent: "int", due_day: "int", notes: "text" },
+    required: ["rental_id", "start_date", "end_date", "monthly_rent", "due_day"],
     orderBy: "start_date",
-    homeColumn: "home_id",
+    rentalColumn: "rental_id",
   },
   setup_items: {
     table: "setup_items",
-    columns: { home_id: "int", item: "text", status: "text", cost: "int", purchase_date: "date", details: "text", category: "text", priority: "text", bought_by: "text", notes: "text" },
+    columns: { rental_id: "int", item: "text", status: "text", cost: "int", purchase_date: "date", details: "text", category: "text", priority: "text", bought_by: "text", notes: "text" },
     required: ["item"],
     orderBy: "item COLLATE NOCASE",
-    homeColumn: "home_id",
+    rentalColumn: "rental_id",
   },
   rental_payments: {
     table: "rental_payments",
-    columns: { home_id: "int", item: "text", type: "text", refundable: "bool", from_date: "date", to_date: "date", amount: "int", amount_paid: "int", status: "text", paid_on: "date", paid_by: "text", notes: "text" },
+    columns: { rental_id: "int", item: "text", type: "text", refundable: "bool", from_date: "date", to_date: "date", amount: "int", amount_paid: "int", status: "text", paid_on: "date", paid_by: "text", notes: "text" },
     required: ["item", "type"],
     orderBy: "COALESCE(from_date, '9999') , id",
-    homeColumn: "home_id",
+    rentalColumn: "rental_id",
   },
   bills: {
     table: "bills",
@@ -60,6 +62,7 @@ export const RESOURCES: Record<string, Resource> = {
     required: ["month", "item"],
     orderBy: "month, COALESCE(date, '9999'), id",
     monthColumn: "month",
+    familyLevel: true,
   },
   helpers: {
     table: "helpers",

@@ -30,7 +30,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: !api.canEdit ? null : FloatingActionButton.extended(
         onPressed: () => editRecord(context, resource: 'household_expenses', title: 'expense', fields: householdFields,
             initial: {'month': _month, 'date': ymd(DateTime.now()), 'paid_by': api.userName, 'category': familyList('household_categories').firstOrNull}),
         icon: const Icon(Icons.add), label: const Text('Add expense'),

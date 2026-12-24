@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../format.dart';
 import '../edit_sheet.dart' show people;
-import '../homes.dart';
+import '../rentals.dart';
 import '../live.dart';
 import '../periods.dart';
 
@@ -23,7 +23,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
   void _setKind(PeriodKind k) {
     setState(() {
       if (k == PeriodKind.home) {
-        _period = homePeriod(homeById(currentHomeId) ?? const {}) ?? _period;
+        _period = rentalPeriod(rentalById(currentRentalId) ?? const {}) ?? _period;
       } else {
         _period = periodFor(k, DateTime.now(), _fyStart);
       }
@@ -36,8 +36,8 @@ class _SummaryScreenState extends State<SummaryScreen> {
         _period = shiftPeriod(_period, dir, _fyStart);
         return;
       }
-      // homes in date order; ‹ › moves between them
-      final hs = homes.map(homePeriod).whereType<Period>().toList()..sort((a, b) => a.start.compareTo(b.start));
+      // rentals in date order; ‹ › moves between them
+      final hs = rentals.map(rentalPeriod).whereType<Period>().toList()..sort((a, b) => a.start.compareTo(b.start));
       final i = hs.indexWhere((h) => h.homeId == _period.homeId);
       if (i + dir >= 0 && i + dir < hs.length) _period = hs[i + dir];
     });
@@ -62,6 +62,27 @@ class _SummaryScreenState extends State<SummaryScreen> {
       builder: (context, s) {
         final p = s['period'] as Json?;
         final wide = MediaQuery.of(context).size.width > 900;
+        final selector = _PeriodSelector(period: _period, onKind: _setKind, onShift: _shift, canShift: _period.kind != PeriodKind.home || rentals.length > 1);
+        if (api.viewingFamily) {
+          final mode = (s['family'] as Json?)?['splitMode'] == 'members' ? 'by member' : 'by home';
+          return PageBody(maxWidth: 1200, children: [
+            _Settlement(s, badShares: '⚠️ The family split must add up to 100% (Settings → Family)'),
+            const SizedBox(height: 12),
+            selector,
+            const SizedBox(height: 12),
+            _HomeCards(s, p),
+            const SizedBox(height: 12),
+            _PeriodByPerson(p),
+            const SizedBox(height: 12),
+            if (p != null && (p['byMonth'] as List).length > 1) ...[
+              _Card(title: 'Family expenses month by month', child: _PeriodBars(p)),
+              const SizedBox(height: 12),
+            ],
+            _FairTable(s, title: 'Family split $mode (all family expenses so far)'),
+            const SizedBox(height: 12),
+            _Card(title: 'Share vs fair share (running balance)', subtitle: "Dotted line = each person's fair-share limit · red = over their share", child: _FairChart(s)),
+          ]);
+        }
         final charts = [
           _Card(title: 'Spent in this period, by type', child: _PeriodPie(p)),
           _Card(title: 'Share vs fair share (running balance)', subtitle: "Dotted line = each person's fair-share limit · red = over their share", child: _FairChart(s)),
@@ -70,7 +91,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
           _DueCard(s),
           _Settlement(s),
           const SizedBox(height: 12),
-          _PeriodSelector(period: _period, onKind: _setKind, onShift: _shift, canShift: _period.kind != PeriodKind.home || homes.length > 1),
+          selector,
           const SizedBox(height: 12),
           _PeriodTotals(p),
           const SizedBox(height: 12),
@@ -118,7 +139,7 @@ class _PeriodSelector extends StatelessWidget {
   final bool canShift;
   @override
   Widget build(BuildContext context) {
-    final kinds = PeriodKind.values.where((k) => k != PeriodKind.home || homes.any((h) => h['start'] != null)).toList();
+    final kinds = PeriodKind.values.where((k) => k != PeriodKind.home || (!api.viewingFamily && rentals.any((h) => h['start'] != null))).toList();
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -155,7 +176,8 @@ class _PeriodTotals extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (p == null) return const SizedBox.shrink();
-    final rows = (p!['byType'] as List).cast<Json>();
+    final owned = api.viewedHome?['ownership'] == 'owned';
+    final rows = (p!['byType'] as List).cast<Json>().where((r) => !(owned && r['key'] == 'rent' && (asNum(r['amount']) ?? 0) == 0)).toList();
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -265,8 +287,12 @@ class _PeriodByPerson extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = ((p?['byPerson'] as List?) ?? const []).cast<Json>().where((r) => (asNum(r['total']) ?? 0) > 0).toList();
     if (rows.isEmpty) return const SizedBox.shrink();
-    const heads = ['Setup', 'Rent', 'Bills', 'Household', 'Helpers', 'Total'];
-    const cols = ['setup', 'rent', 'bills', 'household', 'helpers', 'total'];
+    // family view: only family expenses; owned home: no rent column
+    final owned = api.viewedHome?['ownership'] == 'owned';
+    final all = [('Setup', 'setup'), ('Rent', 'rent'), ('Bills', 'bills'), ('Household', 'household'), ('Helpers', 'helpers'), ('Total', 'total')];
+    final shown = api.viewingFamily ? [('Paid', 'total')] : all.where((c) => !(owned && c.$2 == 'rent')).toList();
+    final heads = [for (final c in shown) c.$1];
+    final cols = [for (final c in shown) c.$2];
     const bold = TextStyle(fontWeight: FontWeight.w700);
     return Card(
       margin: EdgeInsets.zero,
@@ -333,8 +359,9 @@ class _Card extends StatelessWidget {
 }
 
 class _Settlement extends StatelessWidget {
-  const _Settlement(this.s);
+  const _Settlement(this.s, {this.badShares = "⚠️ This home's shares must add up to 100% (Settings)"});
   final Json s;
+  final String badShares;
   @override
   Widget build(BuildContext context) {
     final st = (s['fairSplit'] as Json)['settlement'] as Json;
@@ -344,7 +371,7 @@ class _Settlement extends StatelessWidget {
     final lines = switch (st['status']) {
       'settled' => ['✅ You are all settled up'],
       'owes' => [for (final t in transfers) '${t['from']} owes ${t['to']} ${money(asNum(t['amount']))}'],
-      _ => ['⚠️ Income shares must add up to 100% (Settings)'],
+      _ => [badShares],
     };
     final over = {for (final t in transfers) t['to'] as String}.toList();
     final colour = settled ? const Color(0xFF3B5E2B) : const Color(0xFF7F4F1F);
@@ -359,12 +386,12 @@ class _Settlement extends StatelessWidget {
           if (over.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('${over.join(' and ')} ${over.length > 1 ? 'have' : 'has'} gone over their share of the total (excl. refundable deposit)',
+              child: Text('${over.join(' and ')} ${over.length > 1 ? 'have' : 'has'} gone over their share of the total${api.viewingFamily ? '' : ' (excl. refundable deposit)'}',
                   textAlign: TextAlign.center, style: TextStyle(color: colour)),
             ),
           const SizedBox(height: 10),
           Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
-            if (transfers.isNotEmpty)
+            if (transfers.isNotEmpty && api.canEdit)
               FilledButton.icon(onPressed: () => _settleUp(context, transfers.first), icon: const Icon(Icons.handshake_outlined, size: 18), label: const Text('Settle up')),
             TextButton(onPressed: () => _settleHistory(context), child: const Text('Settle-up history')),
           ]),
@@ -534,8 +561,9 @@ class _DashLegend extends StatelessWidget {
 String _k(double v) => v >= 100000 ? '₹${(v / 100000).toStringAsFixed(1)}L' : v >= 1000 ? '₹${(v / 1000).round()}k' : '₹${v.round()}';
 
 class _FairTable extends StatelessWidget {
-  const _FairTable(this.s);
+  const _FairTable(this.s, {this.title});
   final Json s;
+  final String? title;
   @override
   Widget build(BuildContext context) {
     final f = s['fairSplit'] as Json;
@@ -546,7 +574,7 @@ class _FairTable extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Fair split excl. deposit (${people.map((p) => '${p['name']} ${((asNum(p['share']) ?? 0) * 10).round()}').join(' : ')})',
+          Text(title ?? 'Fair split excl. deposit (${people.map((p) => '${p['name']} ${((asNum(p['share']) ?? 0) * 100).round()}%').join(' : ')})',
               style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Table(columnWidths: const {0: FlexColumnWidth(1.4)}, children: [
@@ -669,7 +697,7 @@ Future<void> _settleHistory(BuildContext context) => showModalBottomSheet<void>(
                 leading: const Icon(Icons.handshake_outlined),
                 title: Text('${r['from_name']} paid ${r['to_name']} ${money(asNum(r['amount']))}'),
                 subtitle: Text([dateLabel(r['date'] as String), if (r['notes'] != null) r['notes'] as String].join(' · ')),
-                trailing: IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () async {
+                trailing: !api.canEdit ? null : IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () async {
                   try { await api.delete('/api/settlements/${r['id']}'); } catch (e) { if (c.mounted) showError(c, e); }
                 }),
               ),
@@ -677,3 +705,56 @@ Future<void> _settleHistory(BuildContext context) => showModalBottomSheet<void>(
         ),
       ),
     );
+
+
+/// Family view: the family's own expenses in the period, then every home's spending; tap a home to open it.
+class _HomeCards extends StatelessWidget {
+  const _HomeCards(this.s, this.p);
+  final Json s;
+  final Json? p;
+  @override
+  Widget build(BuildContext context) {
+    final cards = ((s['homeCards'] as List?) ?? const []).cast<Json>();
+    final famTotal = asNum(p?['total']) ?? 0;
+    final all = cards.fold<num>(famTotal, (a, c) => a + (asNum(c['total']) ?? 0));
+    Widget tile(IconData icon, String title, String sub, num amount, VoidCallback? onTap) => Card(
+          margin: EdgeInsets.zero,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                Icon(icon),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  if (sub.isNotEmpty) Text(sub, style: Theme.of(context).textTheme.bodySmall),
+                ])),
+                Text(money(amount), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                if (onTap != null) const Icon(Icons.chevron_right),
+              ]),
+            ),
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Whole family in this period', style: Theme.of(context).textTheme.bodySmall),
+            Text(money(all), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+            Text('Family expenses ${money(famTotal)} + ${cards.length} home${cards.length == 1 ? '' : 's'}', style: Theme.of(context).textTheme.bodySmall),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 8),
+      tile(Icons.diversity_3_outlined, 'Family expenses', 'Functions and other shared costs', famTotal, null),
+      for (final c in cards) ...[
+        const SizedBox(height: 8),
+        tile(Icons.home_outlined, '${c['name']}', ((c['members'] as List?) ?? const []).join(', '), asNum(c['total']) ?? 0, () => api.view('${c['id']}')),
+      ],
+    ]);
+  }
+}

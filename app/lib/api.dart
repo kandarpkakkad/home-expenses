@@ -30,6 +30,29 @@ class Api {
   List<Json> families = const [];
   bool isAdmin = false;
   String? announcement;
+
+  /// My home in the family ({id, name, ownership}), every home of the family, and the head of the family.
+  Json? home;
+  List<Json> homes = const [];
+  String? headOfFamily;
+
+  /// What the screens show: null = my own home, a home's id = another home of the family, 'family' = family-level
+  /// expenses (e.g. functions). Sent to the server as the X-Home header.
+  String? viewing;
+  final ValueNotifier<String?> viewChanged = ValueNotifier(null);
+  bool get viewingFamily => viewing == 'family';
+  /// The home on screen (mine unless another one is picked); null in the family view.
+  Json? get viewedHome => viewingFamily ? null : viewing == null ? home : homes.where((h) => '${h['id']}' == viewing).firstOrNull ?? home;
+  bool get viewingOwnHome => !viewingFamily && (viewing == null || viewing == '${home?['id']}');
+  /// Changes allowed here: my own home, family-level entries, or anything for the head of the family / admins.
+  bool get canEdit => viewingFamily || viewingOwnHome || isOwner;
+  Future<void> view(String? v) async {
+    viewing = (v == null || v == '${home?['id']}') ? null : v;
+    (await SharedPreferences.getInstance()).setString('viewing', viewing ?? '');
+    viewChanged.value = viewing;
+    changes.value++;
+  }
+
   bool get isOwner => family?['role'] == 'owner' || family?['role'] == 'admin';
   /// An admin looking at a family they're not a member of (master access).
   bool get viewingAsAdmin => family?['role'] == 'admin';
@@ -55,6 +78,8 @@ class Api {
     userName = p.getString('userName');
     final saved = p.getString('session');
     if (saved != null) _readSession(jsonDecode(saved) as Json);
+    viewing = (p.getString('viewing') ?? '').isEmpty ? null : p.getString('viewing');
+    viewChanged.value = viewing;
     signedIn.value = _token != null;
   }
 
@@ -64,6 +89,11 @@ class Api {
     family = s['family'] as Json?;
     families = ((s['families'] as List?) ?? const []).cast<Json>();
     isAdmin = s['isAdmin'] == true;
+    home = s['home'] as Json?;
+    homes = ((s['homes'] as List?) ?? const []).cast<Json>();
+    headOfFamily = s['headOfFamily'] as String?;
+    // a home that no longer exists (or another family's) → back to my own home
+    if (viewing != null && viewing != 'family' && !homes.any((h) => '${h['id']}' == viewing)) viewing = null;
     announcement = (s['announcement'] as String?)?.trim().isEmpty ?? true ? null : s['announcement'] as String;
   }
 
@@ -73,7 +103,8 @@ class Api {
     final p = await SharedPreferences.getInstance();
     await p.setString('token', _token!);
     await p.setString('userName', userName ?? '');
-    await p.setString('session', jsonEncode({'token': _token, 'name': userName, 'family': family, 'families': families, 'isAdmin': isAdmin, 'announcement': announcement}));
+    await p.setString('session', jsonEncode({'token': _token, 'name': userName, 'family': family, 'families': families, 'isAdmin': isAdmin, 'announcement': announcement,
+        'home': home, 'homes': homes, 'headOfFamily': headOfFamily}));
     signedIn.value = true;
     sessionChanged.value++;
     changes.value++;
@@ -96,7 +127,11 @@ class Api {
     userName = null;
     family = null;
     families = const [];
+    home = null;
+    homes = const [];
+    viewing = null;
     final p = await SharedPreferences.getInstance();
+    await p.remove('viewing');
     await p.remove('token');
     await p.remove('userName');
     await p.remove('session');
@@ -120,6 +155,7 @@ class Api {
     final req = http.Request(method, Uri.parse('$baseUrl$path'));
     req.headers['Content-Type'] = 'application/json';
     if (auth && _token != null) req.headers['Authorization'] = 'Bearer $_token';
+    if (auth && viewing != null) req.headers['X-Home'] = viewing!;
     if (body != null) req.body = jsonEncode(body);
     late http.Response res;
     try {

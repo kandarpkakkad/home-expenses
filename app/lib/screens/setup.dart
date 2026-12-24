@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../edit_sheet.dart';
 import '../format.dart';
-import '../homes.dart';
+import '../rentals.dart';
 import '../live.dart';
 
 const setupStatuses = ['TO ORDER', 'ADDED TO CART', 'ORDERED', 'RECEIVED', 'ALREADY HAVE'];
@@ -30,20 +30,20 @@ class _SetupScreenState extends State<SetupScreen> {
   String _home = 'current'; // 'current', a home id, 'all' or 'none'
 
   /// The home whose setup list is shown ('current' follows whichever home is current).
-  String get _homeParam => _home == 'current' ? (currentHomeId == null ? 'all' : '$currentHomeId') : _home;
+  String get _homeParam => _home == 'current' ? (currentRentalId == null ? 'all' : '$currentRentalId') : _home;
   String _query = '';
 
   Future<List<Json>> _load() async {
     final h = _homeParam;
-    return (await api.get(h == 'all' ? '/api/setup_items' : '/api/setup_items?home=$h') as List).cast<Json>();
+    return (await api.get(h == 'all' ? '/api/setup_items' : '/api/setup_items?rental=$h') as List).cast<Json>();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: !api.canEdit ? null : FloatingActionButton.extended(
         onPressed: () => editRecord(context, resource: 'setup_items', title: 'setup item', fields: setupFields,
-            initial: {'status': 'TO ORDER', 'priority': 'Must have', if (int.tryParse(_homeParam) != null) 'home_id': int.parse(_homeParam)}),
+            initial: {'status': 'TO ORDER', 'priority': 'Must have', if (int.tryParse(_homeParam) != null) 'rental_id': int.parse(_homeParam)}),
         icon: const Icon(Icons.add), label: const Text('Add item'),
       ),
       body: Live<List<Json>>(key: ValueKey(_homeParam), load: _load, builder: (context, items) {
@@ -54,18 +54,18 @@ class _SetupScreenState extends State<SetupScreen> {
             (_status == null || i['status'] == _status) &&
             (_query.isEmpty || '${i['item']} ${i['details'] ?? ''} ${i['category'] ?? ''}'.toLowerCase().contains(_query.toLowerCase()))).toList();
         return PageBody(children: [
-          if (homes.length > 1 || _home != 'current')
+          if (rentals.length > 1 || _home != 'current')
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: DropdownButtonFormField<String>(
                 initialValue: _home,
                 isDense: true,
-                decoration: const InputDecoration(labelText: 'Home', prefixIcon: Icon(Icons.home_outlined)),
+                decoration: const InputDecoration(labelText: 'Rented place', prefixIcon: Icon(Icons.place_outlined)),
                 items: [
-                  DropdownMenuItem(value: 'current', child: Text('Current home${homeById(currentHomeId) != null ? ' – ${homeById(currentHomeId)!['nickname']}' : ''}')),
-                  for (final h in homes.where((h) => h['id'] != currentHomeId)) DropdownMenuItem(value: '${h['id']}', child: Text('${h['nickname']}')),
-                  const DropdownMenuItem(value: 'all', child: Text('All homes')),
-                  const DropdownMenuItem(value: 'none', child: Text('Not tied to a home')),
+                  DropdownMenuItem(value: 'current', child: Text('Current place${rentalById(currentRentalId) != null ? ' – ${rentalById(currentRentalId)!['nickname']}' : ''}')),
+                  for (final h in rentals.where((h) => h['id'] != currentRentalId)) DropdownMenuItem(value: '${h['id']}', child: Text('${h['nickname']}')),
+                  const DropdownMenuItem(value: 'all', child: Text('All places')),
+                  const DropdownMenuItem(value: 'none', child: Text('Not tied to a place')),
                 ],
                 onChanged: (v) => setState(() => _home = v ?? 'current'),
               ),
