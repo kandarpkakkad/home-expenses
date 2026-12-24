@@ -30,12 +30,12 @@ far above what two people use.
 ### Rent agreement and reminders
 
 - The agreement is a list of **rent periods** (Rent screen → *Rent agreement*): dates, monthly rent and a
-  pay-by day. Extending the agreement or a rent increase = *Extend / change rent*. The monthly rent rows
+  pay-by day (rent is paid in arrears: rent for December is due by the pay-by day in January). Extending the agreement or a rent increase = *Extend / change rent*. The monthly rent rows
   are rebuilt from the periods; a month split across two rents is charged by days (e.g. 1–24 Nov at the
   old rent + 25–30 Nov at the new one). Months already paid are never changed.
 - Helpers have a monthly pay and a pay-by day; their monthly rows follow the agreement dates.
-- A Cloudflare cron runs every day at **09:00 IST**: from the 1st (or the period start) until the pay-by
-  day, everything still unpaid becomes one reminder in the activity feed and a push to both phones.
+- A Cloudflare cron runs every day at **09:00 IST**: from the 1st until the pay-by day (rent: in the month
+  after the rent month; helpers: in the same month), everything still unpaid becomes one reminder in the activity feed and a push to both phones.
   The Summary shows a *Due this month* card.
 
 ### Notifications

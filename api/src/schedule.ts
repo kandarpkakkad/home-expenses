@@ -134,29 +134,37 @@ export async function syncHelperSchedule(db: D1Database) {
 
 export interface DueItem { kind: "rent" | "helper"; label: string; month: string; amount: number; due: string; from: string; status: string }
 
-/** Unpaid rent and helper pay for a month, with their due dates. */
+const nextMonth = (ym: string) => { let [y, m] = ym.split("-").map(Number); if (++m > 12) { m = 1; y++; } return `${y}-${pad(m)}`; };
+const prevMonth = (ym: string) => { let [y, m] = ym.split("-").map(Number); if (--m < 1) { m = 12; y--; } return `${y}-${pad(m)}`; };
+const dueDate = (ym: string, day: number) => { const [y, m] = ym.split("-").map(Number); return ymd(y, m, Math.min(day, daysInMonth(y, m))); };
+
+/**
+ * Unpaid rent and helper pay falling due in month `ym` (plus older ones still unpaid = overdue).
+ * Rent is paid in arrears: rent FOR December is due by the pay-by day IN January.
+ * Helper pay for a month is due by their pay-by day in that same month.
+ */
 export async function dueFor(db: D1Database, ym: string): Promise<DueItem[]> {
   const terms = await loadTerms(db);
-  const [y, m] = ym.split("-").map(Number);
-  const dim = daysInMonth(y, m);
   const items: DueItem[] = [];
 
-  const rent = await db.prepare(`SELECT * FROM rental_payments WHERE type = 'Rent' AND substr(from_date, 1, 7) = ? AND status != 'PAID'`).bind(ym).all<Row>();
+  const rent = await db.prepare(`SELECT * FROM rental_payments WHERE type = 'Rent' AND status != 'PAID' AND substr(from_date, 1, 7) <= ?`)
+    .bind(prevMonth(ym)).all<Row>();
   for (const r of rent.results) {
-    const from = String(r.from_date);
+    const from = String(r.from_date), rentMonth = from.slice(0, 7), payMonth = nextMonth(rentMonth);
     const term = terms.find((t) => t.start_date <= from && from <= t.end_date) ?? terms[0];
-    const due = max(from, ymd(y, m, Math.min(term?.due_day ?? 5, dim)));
     const left = Number(r.amount ?? 0) - Number(r.amount_paid ?? 0);
-    items.push({ kind: "rent", label: `Rent for ${monthName(ym)}`, month: ym, amount: left, due, from, status: String(r.status) });
+    items.push({ kind: "rent", label: `Rent for ${monthName(rentMonth)}`, month: rentMonth, amount: left,
+      due: dueDate(payMonth, term?.due_day ?? 5), from: `${payMonth}-01`, status: String(r.status) });
   }
 
-  const hp = await db.prepare(`SELECT p.role, p.status, p.amount_paid, COALESCE(p.amount_due, h.monthly_pay) AS due_amt, h.due_day
-      FROM helper_payments p JOIN helpers h ON h.role = p.role WHERE p.month = ? AND p.status != 'PAID'`).bind(ym).all<Row>();
+  const hp = await db.prepare(`SELECT p.month, p.role, p.status, p.amount_paid, COALESCE(p.amount_due, h.monthly_pay) AS due_amt, h.due_day
+      FROM helper_payments p JOIN helpers h ON h.role = p.role WHERE p.month <= ? AND p.status != 'PAID'`).bind(ym).all<Row>();
   for (const p of hp.results) {
     if (p.due_day == null) continue; // no pay-by day set → no reminder
-    const due = ymd(y, m, Math.min(Number(p.due_day), dim));
+    const m = String(p.month);
     const left = Number(p.due_amt ?? 0) - Number(p.amount_paid ?? 0);
-    items.push({ kind: "helper", label: `${p.role} pay for ${monthName(ym)}`, month: ym, amount: left, due, from: ymd(y, m, 1), status: String(p.status) });
+    items.push({ kind: "helper", label: `${p.role} pay for ${monthName(m)}`, month: m, amount: left,
+      due: dueDate(m, Number(p.due_day)), from: `${m}-01`, status: String(p.status) });
   }
   return items.sort((a, b) => (a.due < b.due ? -1 : 1));
 }

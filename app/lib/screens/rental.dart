@@ -95,7 +95,7 @@ final termFields = [
   const Field('start_date', 'From', FieldType.date, required: true),
   const Field('end_date', 'To (last day)', FieldType.date, required: true),
   const Field('monthly_rent', 'Monthly rent', FieldType.money, required: true),
-  Field('due_day', 'Pay by (day of the month) – daily reminders until paid', FieldType.choice, options: dueDays, required: true),
+  Field('due_day', 'Pay by (day of the NEXT month, e.g. Dec rent by 5 Jan) – daily reminders until paid', FieldType.choice, options: dueDays, required: true),
   const Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
 
@@ -139,7 +139,7 @@ class _AgreementCard extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.event_note_outlined),
               title: Text('${dateLabel(t['start_date'] as String)} – ${dateLabel(t['end_date'] as String)}'),
-              subtitle: Text('Pay by the ${ordinal(t['due_day'] as int)} of each month${t['notes'] != null ? ' · ${t['notes']}' : ''}'),
+              subtitle: Text('Each month\'s rent is paid by the ${ordinal(t['due_day'] as int)} of the next month${t['notes'] != null ? ' · ${t['notes']}' : ''}'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text('${money(asNum(t['monthly_rent']))}/month', style: const TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(width: 6),
