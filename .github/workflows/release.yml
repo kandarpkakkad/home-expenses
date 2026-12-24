@@ -69,17 +69,24 @@ jobs:
               exit 1
             fi
           else
-            if [ -n "${{ github.event.inputs.version }}" ]; then
-              V="$(tool/bump_version.sh set '${{ github.event.inputs.version }}')"
-            else
-              V="$(tool/bump_version.sh '${{ github.event.inputs.level }}')"
-            fi
             git config user.name  "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add pubspec.yaml lib/version.dart
-            git commit -m "v$V [skip ci]"
-            git pull --rebase --autostash
-            git push
+            # Race-proof: a debug build may bump the patch at the same moment. Bump on top of
+            # the latest main and retry if our push loses; the release builds exactly that commit.
+            for attempt in 1 2 3 4 5; do
+              git fetch -q origin main && git reset -q --hard origin/main
+              if [ -n "${{ github.event.inputs.version }}" ]; then
+                V="$(tool/bump_version.sh set '${{ github.event.inputs.version }}')"
+              else
+                V="$(tool/bump_version.sh '${{ github.event.inputs.level }}')"
+              fi
+              git add pubspec.yaml lib/version.dart
+              git commit -q -m "v$V [skip ci]"
+              git push -q origin HEAD:main && break
+              echo "::warning::version push lost a race (attempt $attempt) – retrying"
+              sleep $((attempt * 3))
+              [ "$attempt" = 5 ] && { echo "::error::could not push the version bump"; exit 1; }
+            done
             git tag "v$V"
             git push origin "v$V"
           fi

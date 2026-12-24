@@ -72,14 +72,20 @@ jobs:
             V="${{ github.event.inputs.version }}"
             echo "building at requested version $V"
           elif [ "${{ github.event_name }}" = "push" ]; then
-            V="$(tool/bump_version.sh patch)"
             git config user.name  "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add pubspec.yaml lib/version.dart
-            git commit -m "v$V [skip ci]"
-            # Another push may have landed meanwhile; the bump never conflicts with anything but another bump.
-            git pull --rebase --autostash
-            git push
+            # Race-proof: another workflow (e.g. a release) may bump at the same moment.
+            # Bump on top of the latest main and retry if our push loses the race.
+            for attempt in 1 2 3 4 5; do
+              git fetch -q origin main && git reset -q --hard origin/main
+              V="$(tool/bump_version.sh patch)"
+              git add pubspec.yaml lib/version.dart
+              git commit -q -m "v$V [skip ci]"
+              git push -q origin HEAD:main && break
+              echo "::warning::version push lost a race (attempt $attempt) – retrying"
+              sleep $((attempt * 3))
+              [ "$attempt" = 5 ] && { echo "::error::could not push the version bump"; exit 1; }
+            done
           else
             # A pull request: read what is there, change nothing.
             V="$(grep -E '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*//; s/\+.*//')"
