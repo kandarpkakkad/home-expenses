@@ -72,24 +72,28 @@ class _Settlement extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = (s['fairSplit'] as Json)['settlement'] as Json;
     final settled = st['status'] == 'settled';
-    final text = switch (st['status']) {
-      'settled' => '✅ You are all settled up',
-      'owes' => '${st['from']} owes ${st['to']} ${money(asNum(st['amount']))}',
-      _ => '⚠️ Income shares must add up to 100% (Settings)',
+    // older servers send a single from/to/amount; newer ones a list of transfers
+    final transfers = ((st['transfers'] as List?) ?? (st['status'] == 'owes' ? [st] : const [])).cast<Json>();
+    final lines = switch (st['status']) {
+      'settled' => ['✅ You are all settled up'],
+      'owes' => [for (final t in transfers) '${t['from']} owes ${t['to']} ${money(asNum(t['amount']))}'],
+      _ => ['⚠️ Income shares must add up to 100% (Settings)'],
     };
+    final over = {for (final t in transfers) t['to'] as String}.toList();
+    final colour = settled ? const Color(0xFF3B5E2B) : const Color(0xFF7F4F1F);
     return Card(
       margin: EdgeInsets.zero,
       color: settled ? const Color(0xFFE2F0D9) : const Color(0xFFFCE5CD),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
         child: Column(children: [
-          Text(text, textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: settled ? const Color(0xFF3B5E2B) : const Color(0xFF7F4F1F))),
-          if (st['status'] == 'owes')
+          for (final l in lines)
+            Text(l, textAlign: TextAlign.center, style: TextStyle(fontSize: lines.length > 1 ? 18 : 20, fontWeight: FontWeight.w700, color: colour)),
+          if (over.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('${st['to']} has gone over their share of the total (excl. refundable deposit)',
-                  textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF7F4F1F))),
+              child: Text('${over.join(' and ')} ${over.length > 1 ? 'have' : 'has'} gone over their share of the total (excl. refundable deposit)',
+                  textAlign: TextAlign.center, style: TextStyle(color: colour)),
             ),
         ]),
       ),
@@ -128,7 +132,9 @@ class _Totals extends StatelessWidget {
           row(['Grand total', money(asNum(s['grandTotal'])), money(asNum(s['grandPaid'])), money(asNum(s['grandToPay']))], bold: true),
         ]),
         const Divider(height: 1),
-        ListTile(dense: true, title: const Text('Refundable deposit (comes back 31 Dec 2026, minus any deduction)'), trailing: Text(money(asNum(s['refundableDeposit'])))),
+        if ((asNum(s['refundableDeposit']) ?? 0) > 0)
+          ListTile(dense: true, title: Text('Refundable deposit (comes back${(s['agreement'] as Json?)?['end'] != null ? ' ${dateLabel((s['agreement'] as Json)['end'] as String)}' : ' at the end'}, minus any deduction)'),
+              trailing: Text(money(asNum(s['refundableDeposit'])))),
         ListTile(dense: true, title: const Text('Actual cost excl. refundable deposit', style: TextStyle(fontWeight: FontWeight.w700)),
             trailing: Text(money(asNum(s['costExclDeposit'])), style: const TextStyle(fontWeight: FontWeight.w700))),
       ]),

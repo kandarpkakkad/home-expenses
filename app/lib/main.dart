@@ -4,8 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'auth_screens.dart';
+import 'edit_sheet.dart' show setFamilyMembers;
 import 'format.dart';
-import 'password_field.dart';
 import 'push.dart';
 import 'screens/activity.dart';
 import 'screens/bills.dart';
@@ -46,55 +47,6 @@ class HomeExpensesApp extends StatelessWidget {
   }
 }
 
-class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
-  @override
-  State<LoginScreen> createState() => _LoginScreenState();
-}
-
-class _LoginScreenState extends State<LoginScreen> {
-  final _user = TextEditingController(), _pass = TextEditingController();
-  bool _busy = false;
-  String? _error;
-
-  Future<void> _login() async {
-    setState(() { _busy = true; _error = null; });
-    try {
-      await api.login(_user.text, _pass.text);
-    } catch (e) {
-      setState(() { _error = '$e'; _busy = false; });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: AutofillGroup(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Icon(Icons.home_work_outlined, size: 56, color: Color(0xFF4F81BD)),
-                const SizedBox(height: 8),
-                Text('Home expenses', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
-                const SizedBox(height: 24),
-                TextField(controller: _user, decoration: const InputDecoration(labelText: 'Username'), autofillHints: const [AutofillHints.username], textInputAction: TextInputAction.next),
-                const SizedBox(height: 12),
-                PasswordField(controller: _pass, label: 'Password', autofillHints: const [AutofillHints.password], onSubmitted: (_) => _login()),
-                if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-                const SizedBox(height: 20),
-                FilledButton(onPressed: _busy ? null : _login, child: Padding(padding: const EdgeInsets.all(12), child: Text(_busy ? 'Signing in…' : 'Sign in'))),
-              ]),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _Dest {
   const _Dest(this.label, this.icon, this.page);
   final String label;
@@ -123,30 +75,64 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Timer? _poll;
   bool _ready = false;
 
-  /// Agreement dates drive every month picker; reload them whenever something changes.
-  Future<void> _loadAgreement() async {
+  /// The family's agreement months (month pickers) and members ("Paid by"); reloaded on every change.
+  Future<void> _loadFamilyData() async {
     try {
-      final a = await api.get('/api/agreement') as Json;
-      setAgreementMonths(((a['months'] as List?) ?? const []).cast<String>());
+      if (api.family == null) await api.refreshSession(); // sessions saved by older versions
+      if (api.family != null) {
+        final r = await Future.wait([api.get('/api/agreement'), api.get('/api/family/members')]);
+        setAgreementMonths((((r[0] as Json)['months'] as List?) ?? const []).cast<String>());
+        setFamilyMembers([for (final m in (r[1] as List).cast<Json>()) m['name'] as String]);
+      }
     } catch (_) {}
     if (mounted) setState(() => _ready = true);
+  }
+
+  void _onSession() {
+    _unread = 0;
+    _loadFamilyData();
+    _refreshUnread();
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadAgreement();
-    api.changes.addListener(_loadAgreement);
+    _loadFamilyData();
+    api.changes.addListener(_loadFamilyData);
+    api.sessionChanged.addListener(_onSession);
     _refreshUnread();
     _poll = Timer.periodic(const Duration(seconds: 60), (_) => _refreshUnread());
     _maybeStartPush();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _offerInvite());
+  }
+
+  /// Opened an invite link while already signed in: offer to join that family too.
+  Future<void> _offerInvite() async {
+    final code = inviteFromLink;
+    if (code == null || !mounted) return;
+    try {
+      final inv = await api.publicGet('/api/invites/${Uri.encodeComponent(code)}') as Json;
+      if (!mounted) return;
+      final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+        title: Text('Join ${inv['familyName']}?'),
+        content: Text('${inv['invitedBy']} invited you. You can switch between your families from the top bar.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Join')),
+        ],
+      ));
+      if (ok == true) await api.applySession(await api.post('/api/invites/${Uri.encodeComponent(code)}/accept', const {}) as Json);
+    } catch (e) {
+      messengerKey.currentState?.showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    api.changes.removeListener(_loadAgreement);
+    api.changes.removeListener(_loadFamilyData);
+    api.sessionChanged.removeListener(_onSession);
     _poll?.cancel();
     super.dispose();
   }
@@ -192,10 +178,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       icon: Badge(isLabelVisible: _unread > 0, label: Text('$_unread'), child: const Icon(Icons.notifications_outlined)),
     );
     if (!_ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    final body = IndexedStack(index: _index, children: [for (final d in _dests) d.page]);
+    if (api.family == null) return const NoFamilyScreen();
+    // Keyed by family: switching family rebuilds every screen with that family's data.
+    final body = IndexedStack(key: ValueKey(api.family!['id']), index: _index, children: [for (final d in _dests) d.page]);
     return Scaffold(
       appBar: AppBar(
-        title: Text(_dests[_index].label),
+        title: FamilySwitcher(page: _dests[_index].label),
         actions: [bell, IconButton(tooltip: 'Settings', onPressed: () => _open(const SettingsScreen()), icon: const Icon(Icons.settings_outlined))],
       ),
       body: wide
@@ -218,6 +206,108 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               onDestinationSelected: (i) => setState(() => _index = i),
               destinations: [for (final d in _dests) NavigationDestination(icon: Icon(d.icon), label: d.label)],
             ),
+    );
+  }
+}
+
+
+/// Top-bar title: the page name with the family underneath; tap to switch / add a family.
+class FamilySwitcher extends StatelessWidget {
+  const FamilySwitcher({super.key, required this.page});
+  final String page;
+
+  @override
+  Widget build(BuildContext context) {
+    final fam = api.family!;
+    return PopupMenuButton<String>(
+      tooltip: 'Switch family',
+      position: PopupMenuPosition.under,
+      onSelected: (v) async {
+        try {
+          if (v == 'new') {
+            await createFamilyDialog(context);
+          } else if (v == 'join') {
+            await joinFamilyDialog(context);
+          } else if (int.tryParse(v) != fam['id']) {
+            await api.switchFamily(int.parse(v));
+          }
+        } catch (e) {
+          messengerKey.currentState?.showSnackBar(SnackBar(content: Text('$e')));
+        }
+      },
+      itemBuilder: (_) => [
+        for (final f in api.families)
+          PopupMenuItem(value: '${f['id']}', child: Row(children: [
+            Icon(f['id'] == fam['id'] ? Icons.radio_button_checked : Icons.radio_button_unchecked, size: 18),
+            const SizedBox(width: 10),
+            Expanded(child: Text(f['name'] as String)),
+            if (f['role'] == 'owner') const Text('owner', style: TextStyle(fontSize: 11, color: Colors.grey)),
+          ])),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'new', child: Row(children: [Icon(Icons.add_home_outlined, size: 18), SizedBox(width: 10), Text('Create a new family')])),
+        const PopupMenuItem(value: 'join', child: Row(children: [Icon(Icons.group_add_outlined, size: 18), SizedBox(width: 10), Text('Join a family with a code')])),
+      ],
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text(page),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(fam['name'] as String, style: Theme.of(context).textTheme.bodySmall),
+          const Icon(Icons.arrow_drop_down, size: 18),
+        ]),
+      ]),
+    );
+  }
+}
+
+Future<void> createFamilyDialog(BuildContext context) async {
+  final ctl = TextEditingController();
+  final name = await showDialog<String>(context: context, builder: (c) => AlertDialog(
+    title: const Text('Create a new family'),
+    content: TextField(controller: ctl, autofocus: true, textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(labelText: 'Family name', hintText: "e.g. Parents' home")),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+      FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('Create')),
+    ],
+  ));
+  if (name != null && name.isNotEmpty) await api.applySession(await api.post('/api/families', {'name': name}) as Json);
+}
+
+Future<void> joinFamilyDialog(BuildContext context) async {
+  final ctl = TextEditingController();
+  final code = await showDialog<String>(context: context, builder: (c) => AlertDialog(
+    title: const Text('Join a family'),
+    content: TextField(controller: ctl, autofocus: true, textCapitalization: TextCapitalization.characters,
+        decoration: const InputDecoration(labelText: 'Invite code')),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+      FilledButton(onPressed: () => Navigator.pop(c, ctl.text.trim()), child: const Text('Join')),
+    ],
+  ));
+  if (code != null && code.isNotEmpty) {
+    await api.applySession(await api.post('/api/invites/${Uri.encodeComponent(code)}/accept', const {}) as Json);
+  }
+}
+
+/// Signed in but in no family (e.g. removed from it): create one or join one.
+class NoFamilyScreen extends StatelessWidget {
+  const NoFamilyScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    Future<void> run(Future<void> Function() f) async {
+      try { await f(); } catch (e) { messengerKey.currentState?.showSnackBar(SnackBar(content: Text('$e'))); }
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Home expenses'), actions: [TextButton(onPressed: api.logout, child: const Text('Sign out'))]),
+      body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text("You're not in a family yet.", textAlign: TextAlign.center, style: TextStyle(fontSize: 18)),
+          const SizedBox(height: 20),
+          FilledButton.icon(onPressed: () => run(() => createFamilyDialog(context)), icon: const Icon(Icons.add_home_outlined), label: const Text('Create a family')),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(onPressed: () => run(() => joinFamilyDialog(context)), icon: const Icon(Icons.group_add_outlined), label: const Text('Join with an invite code')),
+        ]),
+      ))),
     );
   }
 }

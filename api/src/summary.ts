@@ -6,7 +6,7 @@
 // - The fair split leaves out the refundable deposit and compares each person's
 //   "paid + to pay" with their income share of the total.
 
-import { agreementOf, dueFor, loadTerms, todayIST } from "./schedule";
+import { agreementOf, dueFor, loadTerms, monthsOrRecent, todayIST } from "./schedule";
 
 const PAID = `('PAID','PARTIALLY PAID')`;
 
@@ -23,38 +23,40 @@ function byMonth(rows: Row[]): Record<string, number> {
   for (const r of rows) if (r.m) out[String(r.m)] = num(r.v);
   return out;
 }
-export async function buildSummary(db: D1Database) {
-  const q = (sql: string) => db.prepare(sql);
+export async function buildSummary(db: D1Database, fam: number) {
+  // Every query is limited to this family (bound as ?1).
+  const q = (sql: string) => db.prepare(sql).bind(fam);
   const res = await db.batch([
-    /* 0 */ q(`SELECT display_name, income_share FROM users ORDER BY income_share DESC, id`),
-    /* 1 */ q(`SELECT key, value FROM settings`),
-    /* 2 */ q(`SELECT COALESCE(SUM(cost),0) total, COALESCE(SUM(CASE WHEN status IN ('ORDERED','RECEIVED') THEN cost END),0) paid FROM setup_items`),
+    /* 0 */ q(`SELECT u.display_name, m.income_share FROM memberships m JOIN users u ON u.id = m.user_id
+              WHERE m.family_id = ?1 ORDER BY m.income_share DESC, u.id`),
+    /* 1 */ q(`SELECT key, value FROM settings WHERE family_id = ?1`),
+    /* 2 */ q(`SELECT COALESCE(SUM(cost),0) total, COALESCE(SUM(CASE WHEN status IN ('ORDERED','RECEIVED') THEN cost END),0) paid FROM setup_items WHERE family_id = ?1`),
     /* 3 */ q(`SELECT COALESCE(SUM(CASE WHEN type='One-time' THEN amount WHEN status IN ${PAID} THEN amount END),0) total,
                      COALESCE(SUM(amount_paid),0) paid,
-                     COALESCE(SUM(CASE WHEN refundable=1 THEN amount END),0) deposit FROM rental_payments`),
-    /* 4 */ q(`SELECT COALESCE(SUM(amount),0) total FROM bills`),
-    /* 5 */ q(`SELECT COALESCE(SUM(amount),0) total FROM household_expenses`),
+                     COALESCE(SUM(CASE WHEN refundable=1 THEN amount END),0) deposit FROM rental_payments WHERE family_id = ?1`),
+    /* 4 */ q(`SELECT COALESCE(SUM(amount),0) total FROM bills WHERE family_id = ?1`),
+    /* 5 */ q(`SELECT COALESCE(SUM(amount),0) total FROM household_expenses WHERE family_id = ?1`),
     /* 6 */ q(`SELECT COALESCE(SUM(CASE WHEN p.status IN ${PAID} THEN COALESCE(p.amount_due,h.monthly_pay) END),0) total,
                      COALESCE(SUM(p.amount_paid),0) paid
-              FROM helper_payments p LEFT JOIN helpers h ON h.role = p.role`),
+              FROM helper_payments p LEFT JOIN helpers h ON h.role = p.role AND h.family_id = p.family_id WHERE p.family_id = ?1`),
     // money actually paid, per person
-    /* 7 */ q(`SELECT bought_by who, SUM(cost) v FROM setup_items WHERE status IN ('ORDERED','RECEIVED') GROUP BY bought_by`),
-    /* 8 */ q(`SELECT paid_by who, SUM(amount_paid) v FROM rental_payments GROUP BY paid_by`),
-    /* 9 */ q(`SELECT paid_by who, SUM(amount) v FROM bills GROUP BY paid_by`),
-    /*10 */ q(`SELECT paid_by who, SUM(amount) v FROM household_expenses GROUP BY paid_by`),
-    /*11 */ q(`SELECT paid_by who, SUM(amount_paid) v FROM helper_payments GROUP BY paid_by`),
+    /* 7 */ q(`SELECT bought_by who, SUM(cost) v FROM setup_items WHERE family_id = ?1 AND status IN ('ORDERED','RECEIVED') GROUP BY bought_by`),
+    /* 8 */ q(`SELECT paid_by who, SUM(amount_paid) v FROM rental_payments WHERE family_id = ?1 GROUP BY paid_by`),
+    /* 9 */ q(`SELECT paid_by who, SUM(amount) v FROM bills WHERE family_id = ?1 GROUP BY paid_by`),
+    /*10 */ q(`SELECT paid_by who, SUM(amount) v FROM household_expenses WHERE family_id = ?1 GROUP BY paid_by`),
+    /*11 */ q(`SELECT paid_by who, SUM(amount_paid) v FROM helper_payments WHERE family_id = ?1 GROUP BY paid_by`),
     // paid + to pay, per person (fair split; refundable deposit left out)
-    /*12 */ q(`SELECT bought_by who, SUM(cost) v FROM setup_items GROUP BY bought_by`),
+    /*12 */ q(`SELECT bought_by who, SUM(cost) v FROM setup_items WHERE family_id = ?1 GROUP BY bought_by`),
     /*13 */ q(`SELECT paid_by who, SUM(CASE WHEN refundable=1 THEN 0 WHEN type='One-time' THEN amount WHEN status IN ${PAID} THEN amount ELSE 0 END) v
-              FROM rental_payments GROUP BY paid_by`),
+              FROM rental_payments WHERE family_id = ?1 GROUP BY paid_by`),
     /*14 */ q(`SELECT p.paid_by who, SUM(CASE WHEN p.status IN ${PAID} THEN COALESCE(p.amount_due,h.monthly_pay) ELSE 0 END) v
-              FROM helper_payments p LEFT JOIN helpers h ON h.role = p.role GROUP BY p.paid_by`),
+              FROM helper_payments p LEFT JOIN helpers h ON h.role = p.role AND h.family_id = p.family_id WHERE p.family_id = ?1 GROUP BY p.paid_by`),
     // monthly running costs (paid)
-    /*15 */ q(`SELECT substr(from_date,1,7) m, SUM(amount_paid) v FROM rental_payments WHERE type='Rent' GROUP BY m`),
-    /*16 */ q(`SELECT month m, SUM(amount) v FROM bills GROUP BY month`),
-    /*17 */ q(`SELECT month m, SUM(amount) v FROM household_expenses GROUP BY month`),
-    /*18 */ q(`SELECT month m, SUM(amount_paid) v FROM helper_payments GROUP BY month`),
-    /*19 */ q(`SELECT COALESCE(category,'Other') category, SUM(cost) cost FROM setup_items WHERE cost > 0 GROUP BY 1 ORDER BY 2 DESC`),
+    /*15 */ q(`SELECT substr(from_date,1,7) m, SUM(amount_paid) v FROM rental_payments WHERE family_id = ?1 AND type='Rent' GROUP BY m`),
+    /*16 */ q(`SELECT month m, SUM(amount) v FROM bills WHERE family_id = ?1 GROUP BY month`),
+    /*17 */ q(`SELECT month m, SUM(amount) v FROM household_expenses WHERE family_id = ?1 GROUP BY month`),
+    /*18 */ q(`SELECT month m, SUM(amount_paid) v FROM helper_payments WHERE family_id = ?1 GROUP BY month`),
+    /*19 */ q(`SELECT COALESCE(category,'Other') category, SUM(cost) cost FROM setup_items WHERE family_id = ?1 AND cost > 0 GROUP BY 1 ORDER BY 2 DESC`),
   ]);
   const rows = (i: number) => (res[i].results ?? []) as Row[];
   const one = (i: number) => rows(i)[0] ?? {};
@@ -90,18 +92,32 @@ export async function buildSummary(db: D1Database) {
   const shareTotal = people.reduce((a, p) => a + p.share, 0);
   const unassigned = base - split.reduce((a, s) => a + s.committed, 0);
 
-  // Someone owes only once a person has gone over their share of the total.
-  let settlement: { status: "settled" | "owes" | "bad_shares"; from?: string; to?: string; amount?: number };
-  const over = [...split].sort((a, b) => b.over - a.over)[0];
-  if (Math.abs(shareTotal - 1) > 0.0001) settlement = { status: "bad_shares" };
-  else if (over && over.over >= 1) {
-    const debtor = [...split].filter((s) => s.name !== over.name).sort((a, b) => a.over - b.over)[0];
-    settlement = { status: "owes", from: debtor?.name, to: over.name, amount: over.over };
-  } else settlement = { status: "settled" };
+  // Someone owes only once a person has gone over their share of the total. With more than two
+  // people, everyone under their share pays the people over it (largest first) – fewest transfers.
+  type Transfer = { from: string; to: string; amount: number };
+  const transfers: Transfer[] = [];
+  if (Math.abs(shareTotal - 1) <= 0.0001) {
+    const creditors = split.filter((s) => s.over >= 1).map((s) => ({ name: s.name, left: s.over })).sort((a, b) => b.left - a.left);
+    const debtors = split.filter((s) => s.over < 0).map((s) => ({ name: s.name, left: -s.over })).sort((a, b) => b.left - a.left);
+    for (const c of creditors) {
+      for (const d of debtors) {
+        if (c.left < 1) break;
+        const amt = Math.min(c.left, d.left);
+        if (amt < 1) continue;
+        transfers.push({ from: d.name, to: c.name, amount: Math.round(amt) });
+        c.left -= amt; d.left -= amt;
+      }
+    }
+  }
+  const settlement = Math.abs(shareTotal - 1) > 0.0001
+    ? { status: "bad_shares" as const, transfers }
+    : transfers.length
+      ? { status: "owes" as const, ...transfers[0], transfers }   // from/to/amount kept for older app versions
+      : { status: "settled" as const, transfers };
 
   const rent = byMonth(rows(15)), billsM = byMonth(rows(16)), houseM = byMonth(rows(17)), helpM = byMonth(rows(18));
-  const agreement = agreementOf(await loadTerms(db));
-  const months = (agreement?.months ?? [])
+  const agreement = agreementOf(await loadTerms(db, fam));
+  const months = monthsOrRecent(agreement)
     .map((m) => {
       const r = { month: m, rent: rent[m] ?? 0, bills: billsM[m] ?? 0, household: houseM[m] ?? 0, helpers: helpM[m] ?? 0 };
       return { ...r, total: r.rent + r.bills + r.household + r.helpers };
@@ -109,7 +125,7 @@ export async function buildSummary(db: D1Database) {
 
   return {
     agreement: agreement && { start: agreement.start, end: agreement.end },
-    due: await dueFor(db, todayIST().slice(0, 7)),
+    due: await dueFor(db, fam, todayIST().slice(0, 7)),
     expenses,
     grandTotal: grand.total,
     grandPaid: grand.paid,

@@ -7,7 +7,7 @@ import '../live.dart';
 
 const payStatuses = ['TO PAY', 'PARTIALLY PAID', 'PAID'];
 
-const rentalFields = [
+List<Field> get rentalFields => [
   Field('item', 'Item', FieldType.text, required: true),
   Field('type', 'Type', FieldType.choice, options: ['One-time', 'Rent'], required: true),
   Field('refundable', 'Refundable deposit (left out of the fair split)', FieldType.bool),
@@ -108,7 +108,10 @@ class _AgreementCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final last = terms.isEmpty ? null : terms.last;
     Map<String, dynamic> nextTerm() {
-      if (last == null) return {'due_day': 5};
+      if (last == null) {
+        final now = DateTime.now();
+        return {'start_date': ymd(now), 'end_date': ymd(DateTime(now.year + 1, now.month, now.day).subtract(const Duration(days: 1))), 'due_day': 5};
+      }
       final end = DateTime.parse(last['end_date'] as String);
       final start = end.add(const Duration(days: 1));
       return {
@@ -127,11 +130,11 @@ class _AgreementCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
-              Expanded(child: Text('Rent agreement', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600))),
+              Expanded(child: Text(terms.isEmpty ? 'No rent agreement yet' : 'Rent agreement', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600))),
               TextButton.icon(
                 onPressed: () => editRecord(context, resource: 'rent_terms', title: 'rent period', fields: termFields, initial: nextTerm()),
                 icon: const Icon(Icons.add, size: 18),
-                label: const Text('Extend / change rent'),
+                label: Text(terms.isEmpty ? 'Set up rent' : 'Extend / change rent'),
               ),
             ]),
           ),

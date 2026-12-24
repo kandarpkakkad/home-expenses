@@ -6,5 +6,6 @@
   "FB_APP_ID_WEB": "<firebase-web-app-id>",
   "FB_APP_ID_ANDROID": "<firebase-android-app-id>",
   "FB_VAPID_KEY": "<web-push-key>",
-  "FB_API_KEY_ANDROID": "<firebase-android-api-key>"
+  "FB_API_KEY_ANDROID": "<firebase-android-api-key>",
+  "TURNSTILE_SITE_KEY": "<turnstile-site-key>"
 }

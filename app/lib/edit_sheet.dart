@@ -15,7 +15,10 @@ class Field {
   final bool multiline;
 }
 
-const people = ['Asha', 'Ravi'];
+/// Names for "Paid by" / "Bought by": the current family's members (loaded by the app shell).
+List<String> _people = const [];
+List<String> get people => _people;
+void setFamilyMembers(List<String> names) => _people = List.unmodifiable(names);
 
 /// Opens an add/edit form for one record. Returns true if something was saved or deleted.
 Future<bool> editRecord(BuildContext context, {

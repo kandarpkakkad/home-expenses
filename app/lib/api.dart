@@ -25,8 +25,16 @@ class Api {
   String? _token;
   String? userName;
 
+  /// The family this session works in ({id, name, role}) and every family the person is in.
+  Json? family;
+  List<Json> families = const [];
+  bool get isOwner => family?['role'] == 'owner';
+
   /// Notifies listeners (the app root) when the user signs in or out.
   final ValueNotifier<bool> signedIn = ValueNotifier(false);
+
+  /// Bumped when the session changes (family switched, renamed, joined…).
+  final ValueNotifier<int> sessionChanged = ValueNotifier(0);
 
   /// Bumped after every write so open screens and the summary can refresh.
   final ValueNotifier<int> changes = ValueNotifier(0);
@@ -41,25 +49,51 @@ class Api {
     final p = await SharedPreferences.getInstance();
     _token = p.getString('token');
     userName = p.getString('userName');
+    final saved = p.getString('session');
+    if (saved != null) _readSession(jsonDecode(saved) as Json);
     signedIn.value = _token != null;
   }
 
-  Future<void> login(String username, String password) async {
-    final r = await _send('POST', '/api/login', {'username': username, 'password': password}, false) as Json;
-    _token = r['token'] as String;
-    userName = r['name'] as String;
+  void _readSession(Json s) {
+    _token = s['token'] as String? ?? _token;
+    userName = s['name'] as String? ?? userName;
+    family = s['family'] as Json?;
+    families = ((s['families'] as List?) ?? const []).cast<Json>();
+  }
+
+  /// Every account call (login, sign-up, join, switch family…) answers with a session.
+  Future<void> applySession(Json s) async {
+    _readSession(s);
     final p = await SharedPreferences.getInstance();
     await p.setString('token', _token!);
-    await p.setString('userName', userName!);
+    await p.setString('userName', userName ?? '');
+    await p.setString('session', jsonEncode({'token': _token, 'name': userName, 'family': family, 'families': families}));
     signedIn.value = true;
+    sessionChanged.value++;
+    changes.value++;
   }
+
+  Future<void> login(String username, String password) async =>
+      applySession(await _send('POST', '/api/login', {'username': username, 'password': password}, false) as Json);
+
+  /// Public (no token) calls: sign-up, join, invite preview, forgot / reset password.
+  Future<dynamic> publicPost(String path, Object body) => _send('POST', path, body, false);
+  Future<dynamic> publicGet(String path) => _send('GET', path, null, false);
+
+  /// Refresh who I am / my families (e.g. after someone renamed the family).
+  Future<void> refreshSession() async => applySession(await get('/api/me') as Json);
+
+  Future<void> switchFamily(int id) async => applySession(await _send('POST', '/api/families/$id/switch', const {}) as Json);
 
   Future<void> logout() async {
     _token = null;
     userName = null;
+    family = null;
+    families = const [];
     final p = await SharedPreferences.getInstance();
     await p.remove('token');
     await p.remove('userName');
+    await p.remove('session');
     signedIn.value = false;
   }
 

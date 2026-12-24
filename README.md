@@ -17,6 +17,16 @@ One Worker serves both the website (static Flutter build) and `/api/*`, so the s
 API share one address. Free-plan limits (100k row writes and 5M reads a day, 500 MB) are
 far above what two people use.
 
+### Families
+
+Anyone can **create a family** (sign-up asks for a username, email and password, behind a Cloudflare
+Turnstile check and rate limits) and becomes its owner. The owner shares an **invite link / code**
+(7 days, up to 5 people); members join with it. One person can be in several families and switch
+from the top bar. Every row in the database carries a `family_id` and every query is limited to the
+signed-in family. *Forgot password* emails a link once an email provider is configured
+(`BREVO_API_KEY` + `MAIL_FROM` Worker secrets); until then the owner can create a one-time reset link
+for a member (Settings → member → Password reset link). The original data is the "Sharma family".
+
 ### Rules carried over from the sheet
 
 - **Setup**: total = every priced item; spent = `ORDERED` + `RECEIVED`.

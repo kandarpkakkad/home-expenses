@@ -35,11 +35,12 @@ async function hmacKey(secret: string) {
   return crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-export interface TokenClaims { sub: number; name: string; exp: number }
+/** sub = user id, name = display name, fam = the family this session is working in. */
+export interface TokenClaims { sub: number; name: string; fam?: number; exp: number }
 
-export async function signToken(userId: number, name: string, secret: string): Promise<string> {
+export async function signToken(userId: number, name: string, fam: number | null, secret: string): Promise<string> {
   const header = b64url(enc.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
-  const claims: TokenClaims = { sub: userId, name, exp: Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS };
+  const claims: TokenClaims = { sub: userId, name, ...(fam ? { fam } : {}), exp: Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS };
   const body = b64url(enc.encode(JSON.stringify(claims)));
   const sig = await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(`${header}.${body}`));
   return `${header}.${body}.${b64url(sig)}`;
@@ -56,4 +57,20 @@ export async function verifyToken(token: string, secret: string): Promise<TokenC
   } catch {
     return null;
   }
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", enc.encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Random code from an alphabet without look-alikes (no 0/O, 1/I/L). */
+export function randomCode(len: number): string {
+  const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(len));
+  return [...bytes].map((b) => abc[b % abc.length]).join("");
+}
+
+export function randomToken(): string {
+  return b64url(crypto.getRandomValues(new Uint8Array(32)));
 }

@@ -15,7 +15,7 @@ const _icons = {
   'Other': Icons.receipt_long_outlined,
 };
 
-const billFields = [
+List<Field> get billFields => [
   Field('month', 'Month', FieldType.month, required: true),
   Field('kind', 'Bill', FieldType.choice, options: billKinds, required: true),
   Field('amount', 'Amount', FieldType.money, required: true),

@@ -33,10 +33,11 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
   return j.access_token;
 }
 
-/** Send `body` to every device of everyone except `exceptUserId`. Dead tokens are removed. */
-export async function notifyOthers(db: D1Database, saJson: string | undefined, exceptUserId: number, title: string, body: string, link: string) {
+/** Send `body` to every device of the family's members except `exceptUserId`. Dead tokens are removed. */
+export async function notifyOthers(db: D1Database, saJson: string | undefined, fam: number, exceptUserId: number, title: string, body: string, link: string) {
   if (!saJson) return;
-  const { results } = await db.prepare(`SELECT token FROM push_tokens WHERE user_id != ?`).bind(exceptUserId).all<{ token: string }>();
+  const { results } = await db.prepare(`SELECT t.token FROM push_tokens t JOIN memberships m ON m.user_id = t.user_id
+      WHERE m.family_id = ? AND t.user_id != ?`).bind(fam, exceptUserId).all<{ token: string }>();
   if (!results.length) return;
   const sa = JSON.parse(saJson) as ServiceAccount;
   const auth = await accessToken(sa);

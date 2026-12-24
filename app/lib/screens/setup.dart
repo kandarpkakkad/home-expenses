@@ -8,7 +8,7 @@ import '../live.dart';
 const setupStatuses = ['TO ORDER', 'ADDED TO CART', 'ORDERED', 'RECEIVED', 'ALREADY HAVE'];
 const setupCategories = ['Appliances', 'Home & furniture', 'Bedroom', 'Kitchen tools', 'Cookware', 'Storage', 'Tableware', 'Cleaning', 'Bathroom', 'Pooja', 'Other'];
 
-const setupFields = [
+List<Field> get setupFields => [
   Field('item', 'Item', FieldType.text, required: true),
   Field('status', 'Status', FieldType.choice, options: setupStatuses, required: true),
   Field('cost', 'Cost', FieldType.money),

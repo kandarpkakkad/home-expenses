@@ -23,7 +23,7 @@ List<Field> paymentFields(List<String> roles) => [
       const Field('amount_paid', 'Amount paid', FieldType.money),
       const Field('status', 'Status', FieldType.choice, options: payStatuses, required: true),
       const Field('paid_on', 'Paid on', FieldType.date),
-      const Field('paid_by', 'Paid by', FieldType.choice, options: people),
+      Field('paid_by', 'Paid by', FieldType.choice, options: people),
       const Field('notes', 'Notes', FieldType.text, multiline: true),
     ];
 
@@ -34,11 +34,7 @@ class HelpersScreen extends StatefulWidget {
 }
 
 class _HelpersScreenState extends State<HelpersScreen> {
-  // Helpers start in January (no 25–31 Dec)
-  late String _month = () {
-    final m = defaultMonth(agreementMonths());
-    return m == '2026-12' ? '2027-01' : m;
-  }();
+  late String _month = defaultMonth(agreementMonths());
 
   Future<(List<Json>, List<Json>)> _load() async {
     final r = await Future.wait([api.get('/api/helpers'), api.get('/api/helper_payments?month=$_month')]);

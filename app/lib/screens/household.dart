@@ -9,7 +9,7 @@ import '../month_bar.dart';
 const householdCategories = ['Groceries', 'Fruits & vegetables', 'Milk & dairy', 'Kitchen supplies', 'Cleaning supplies',
   'Toiletries', 'Pest control', 'Medicines', 'Pooja', 'Repairs & maintenance', 'Other'];
 
-const householdFields = [
+List<Field> get householdFields => [
   Field('month', 'Month', FieldType.month, required: true),
   Field('item', 'Item', FieldType.text, required: true),
   Field('amount', 'Amount', FieldType.money),

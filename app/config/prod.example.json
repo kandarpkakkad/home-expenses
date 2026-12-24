@@ -6,5 +6,6 @@
   "FB_APP_ID_WEB": "",
   "FB_APP_ID_ANDROID": "",
   "FB_VAPID_KEY": "",
-  "FB_API_KEY_ANDROID": ""
+  "FB_API_KEY_ANDROID": "",
+  "TURNSTILE_SITE_KEY": ""
 }

@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- Cloudflare Turnstile ("I'm human" check) for sign-up / join. Shown in an iframe on the
+     website and in a WebView in the Android app; the token is posted back to the app. -->
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTsLoad&render=explicit" async defer></script>
+  <style>html, body { margin: 0; background: transparent; } body { display: flex; justify-content: center; }</style>
+</head>
+<body>
+  <div id="ts"></div>
+  <script>
+    var params = new URLSearchParams(location.search);
+    function send(msg) {
+      if (window.TurnstileChannel) window.TurnstileChannel.postMessage(msg);   // Android WebView
+      if (window.parent !== window) window.parent.postMessage('turnstile|' + msg, location.origin); // website iframe
+    }
+    function onTsLoad() {
+      turnstile.render('#ts', {
+        sitekey: params.get('sitekey'),
+        theme: 'light',
+        callback: function (token) { send('token|' + token); },
+        'expired-callback': function () { send('expired'); },
+        'error-callback': function () { send('error'); }
+      });
+    }
+  </script>
+</body>
+</html>
