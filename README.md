@@ -97,6 +97,30 @@ Firebase / Turnstile ids live in `app/config/prod.json`, which is gitignored; CI
 Every change goes to the family's activity feed (🔔 with an unread count) and, with Firebase
 configured, as a push to the other members' phones and browsers.
 
+### Colours, dark mode and colour blindness
+
+Every colour of the app and the admin site lives in one file, [`app/assets/theme.txt`](app/assets/theme.txt):
+
+```
+# name                 light     dark
+chart.setup            #0072B2   #5AB4EC
+fair.over              @chart.rent           # copy another colour
+distinct               chart.setup chart.rent chart.bills …
+mode                   system                # what a new device starts with
+```
+
+- Each line is a name, a light colour and an optional dark colour. `@name` copies another colour, and `#` starts a note.
+- `scheme.<role>` overrides any standard Material colour.
+- `distinct a b c` says those colours must stay easy to tell apart, also for people with colour blindness.
+- People pick System, Light or Dark in Settings → Appearance (the admin site has a button in its top bar). The choice survives a refresh, like the sign-in.
+- Charts use the colour-blind-safe Okabe–Ito palette. Good / bad is blue / orange, never green / red, and nothing relies on colour alone: statuses are written out and the marks have their own shapes.
+- `app/test/theme_test.dart` checks the file:
+  - every name the code uses is set
+  - text is readable (WCAG contrast 4.5:1)
+  - every `distinct` group stays apart under simulated protanopia, deuteranopia and tritanopia
+
+So a colour change that would make a chart unreadable fails CI.
+
 ## Build pipelines (GitHub Actions)
 
 | Workflow | When | What |

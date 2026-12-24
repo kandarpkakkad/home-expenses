@@ -1,0 +1,94 @@
+# Home expenses – every colour of the app and the admin site, for light and dark mode.
+#
+# One colour per line:      name      light-colour      dark-colour
+#
+#   • Colours are #RRGGBB, or #AARRGGBB when part-transparent (AA: 00 = clear … FF = solid).
+#   • Leave out the dark colour to use the light one in both modes.
+#   • @name copies another colour (in the same mode), e.g.   chart.rental   @chart.rent
+#   • A # that isn't a colour starts a note, to the end of the line.
+#   • distinct  name name …   says those colours must stay easy to tell apart, also for people
+#     with colour blindness (protanopia, deuteranopia, tritanopia). The test simulates each kind
+#     and fails if any two look alike, so a change here can't quietly make a chart unreadable.
+#
+# Colour-blind friendly by design: charts use the Okabe–Ito palette, good / bad is blue / orange
+# (never green / red), and nothing relies on colour alone – statuses are written out, approve /
+# reject marks have their own shapes, chart legends carry names.
+#
+# Change a value, push to main, and the website, admin site and next app build use it.
+# test/theme_test.dart checks this file: every name the code uses is here, text stays readable, and
+# every "distinct" group stays tell-apart-able with colour blindness.
+
+# ---------------------------------------------------------------- Mode
+# What a device starts with until the person picks one in Settings → Appearance: system | light | dark
+mode                   system
+
+# ---------------------------------------------------------------- Brand
+# Material builds every standard colour (bars, buttons, fields, cards, text) from the seed.
+app.seed               #4F81BD   #4F81BD
+admin.seed             #7B3FB5   #7B3FB5
+logo                   #2F6DB5   #8AB4F8     # house icon on the sign-in screen
+admin.logo             #7B3FB5   #C9A8F0
+
+# Optional: override any standard Material colour, for both apps, e.g.
+#   scheme.surface     #FFFFFF   #101418
+# Names: primary onPrimary primaryContainer onPrimaryContainer secondary onSecondary
+#   secondaryContainer onSecondaryContainer tertiary onTertiary error onError surface onSurface
+#   onSurfaceVariant outline outlineVariant surfaceContainerLowest surfaceContainerLow
+#   surfaceContainer surfaceContainerHigh surfaceContainerHighest inverseSurface onInverseSurface
+
+# ---------------------------------------------------------------- Status chips (setup items, rent, helper pay)
+status.done.bg         #E2F0D9   #1F3A1F     # PAID, RECEIVED
+status.done.fg         #3B5E2B   #A9D99B
+status.partial.bg      #D6E6F5   #1B3550     # PARTIALLY PAID, ALREADY HAVE
+status.partial.fg      #2F5A8A   #A8CBF0
+status.ordered.bg      #E4DDF4   #33284D     # ORDERED
+status.ordered.fg      #5B3F8C   #CDB8F2
+status.cart.bg         #FFF2CC   #45380B     # ADDED TO CART
+status.cart.fg         #7F6000   #F2D16B
+status.other.bg        #EEEEEE   #34373B     # TO ORDER, TO PAY and anything else
+status.other.fg        #555555   #C8CACD
+
+# ---------------------------------------------------------------- Banners and highlights
+banner.admin           #FFF2CC   #45380B     # "Admin view of …"
+banner.readonly        #EDEDED   #2E3236     # "You're looking at another home"
+banner.family          #E8F0E0   #233323     # "Family expenses – shared by every home"
+banner.news            #D6E6F5   #1B3550     # announcement from the admin
+unread                 #EEF3FA   #1C2938     # new items in Activity
+admin.alert            #FFF2CC   #45380B     # admin overview tile that needs attention
+
+# ---------------------------------------------------------------- Who owes whom
+settle.done.bg         @status.done.bg
+settle.done.fg         @status.done.fg
+settle.owing.bg        #FCE5CD   #452C12
+settle.owing.fg        #7F4F1F   #F5C08A
+warn.text              #7F4F1F   #F5C08A     # "Not assigned to anyone yet"
+
+# ---------------------------------------------------------------- Yes / no marks (also a ✓ / ✗ shape)
+good                   #0072B2   #5AB4EC     # approved
+bad                    #D55E00   #F07E3C     # rejected
+distinct               good bad
+
+# ---------------------------------------------------------------- Charts: one colour per kind of expense
+# Okabe–Ito colours (light) and brighter versions of them for dark mode.
+chart.setup            #0072B2   #5AB4EC     # blue
+chart.rent             #D55E00   #F07E3C     # vermilion
+chart.rental           @chart.rent
+chart.bills            #009E73   #00A87A     # bluish green
+chart.household        #E69F00   #F3C440     # orange / yellow
+chart.helpers          #CC79A7   #E199C4     # reddish purple
+chart.other            #555555   #6E7378     # grey
+distinct               chart.setup chart.rent chart.bills chart.household chart.helpers chart.other
+chart.label.on-light   #111111               # % written on a light pie slice
+chart.label.on-dark    #FFFFFF               # … and on a dark one (the app picks whichever reads better)
+chart.tooltip.bg       #DD000000 #F2F0F0F0
+chart.tooltip.fg       #FFFFFF   #111111
+
+# ---------------------------------------------------------------- Fair-share chart
+fair.within            @chart.setup          # paid + to pay, inside the fair share
+fair.over              @chart.rent           # the part above the fair share
+fair.room              #E3E3E3   #3A3E43     # fair share not used yet
+distinct               fair.within fair.over fair.room
+person.1               #6A3FB5   #B39DDB     # each person's limit line (names are written too)
+person.2               #00897B   #4DB6AC
+person.3               #B8860B   #E0B84A
+distinct               person.1 person.2 person.3

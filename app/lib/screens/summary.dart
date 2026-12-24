@@ -81,12 +81,12 @@ class _SummaryScreenState extends State<SummaryScreen> {
             ],
             _FairTable(s, title: 'Family split $mode (all family expenses so far)'),
             const SizedBox(height: 12),
-            _Card(title: 'Share vs fair share (running balance)', subtitle: "Dotted line = each person's fair-share limit · red = over their share", child: _FairChart(s)),
+            _Card(title: 'Share vs fair share (running balance)', subtitle: "Dotted line = each person's fair-share limit · the part above it = over their share", child: _FairChart(s)),
           ]);
         }
         final charts = [
           _Card(title: 'Spent in this period, by type', child: _PeriodPie(p)),
-          _Card(title: 'Share vs fair share (running balance)', subtitle: "Dotted line = each person's fair-share limit · red = over their share", child: _FairChart(s)),
+          _Card(title: 'Share vs fair share (running balance)', subtitle: "Dotted line = each person's fair-share limit · the part above it = over their share", child: _FairChart(s)),
         ];
         return PageBody(maxWidth: 1200, children: [
           _DueCard(s),
@@ -175,7 +175,7 @@ class _PeriodSelector extends StatelessWidget {
 }
 
 const _periodKeys = ['setup', 'rent', 'bills', 'household', 'helpers'];
-Color _periodColor(String k) => typeColors[k] ?? Colors.grey;
+Color _periodColor(BuildContext context, String k) => typeColour(context, k);
 
 /// Total spent in the period, split by type.
 class _PeriodTotals extends StatelessWidget {
@@ -198,7 +198,7 @@ class _PeriodTotals extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(children: [
-                Container(width: 10, height: 10, decoration: BoxDecoration(color: _periodColor(r['key'] as String), shape: BoxShape.circle)),
+                Container(width: 10, height: 10, decoration: BoxDecoration(color: _periodColor(context, r['key'] as String), shape: BoxShape.circle)),
                 const SizedBox(width: 8),
                 Expanded(child: Text(r['label'] as String)),
                 Text(money(asNum(r['amount'])), style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -223,11 +223,11 @@ class _PeriodPie extends StatelessWidget {
       final radius = narrow ? math.min(box.maxWidth / 2 - 8, 100.0) : 95.0;
       final pie = SizedBox(width: radius * 2 + 8, height: radius * 2 + 8, child: PieChart(PieChartData(sectionsSpace: 2, centerSpaceRadius: 0, sections: [
         for (final r in rows)
-          PieChartSectionData(value: asNum(r['amount'])!.toDouble(), color: _periodColor(r['key'] as String), radius: radius,
-              title: '${(asNum(r['amount'])! / total * 100).round()}%', titleStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
+          PieChartSectionData(value: asNum(r['amount'])!.toDouble(), color: _periodColor(context, r['key'] as String), radius: radius,
+              title: '${(asNum(r['amount'])! / total * 100).round()}%', titleStyle: TextStyle(color: chartLabelOn(context, _periodColor(context, r['key'] as String)), fontWeight: FontWeight.w700, fontSize: 12)),
       ])));
       final legend = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (final r in rows) _Legend(color: _periodColor(r['key'] as String), label: '${r['label']}  ${money(asNum(r['amount']))}'),
+        for (final r in rows) _Legend(color: _periodColor(context, r['key'] as String), label: '${r['label']}  ${money(asNum(r['amount']))}'),
       ]);
       return narrow ? Column(children: [Center(child: pie), const SizedBox(height: 12), legend])
           : Row(mainAxisAlignment: MainAxisAlignment.center, children: [pie, const SizedBox(width: 24), Flexible(child: legend)]);
@@ -259,11 +259,11 @@ class _PeriodBars extends StatelessWidget {
                 Text(shortMonth(months[v.toInt()]['month'] as String), style: const TextStyle(fontSize: 10)))),
           ),
           barTouchData: BarTouchData(touchTooltipData: BarTouchTooltipData(
-            getTooltipColor: (_) => Colors.black87,
+            getTooltipColor: (_) => context.colour('chart.tooltip.bg'),
             getTooltipItem: (g, gi, rod, ri) {
               final m = months[gi];
               final lines = [monthLabel(m['month'] as String), for (final k in _periodKeys) if ((asNum(m[k]) ?? 0) > 0) '${names[k]} ${money(asNum(m[k]))}', 'Total ${money(asNum(m['total']))}'];
-              return BarTooltipItem(lines.join('\n'), const TextStyle(color: Colors.white, fontSize: 11));
+              return BarTooltipItem(lines.join('\n'), TextStyle(color: context.colour('chart.tooltip.fg'), fontSize: 11));
             },
           )),
           barGroups: [
@@ -273,7 +273,7 @@ class _PeriodBars extends StatelessWidget {
                 final stack = <BarChartRodStackItem>[];
                 for (final k in _periodKeys) {
                   final v = asNum(months[i][k])!.toDouble();
-                  if (v > 0) stack.add(BarChartRodStackItem(y, y + v, _periodColor(k)));
+                  if (v > 0) stack.add(BarChartRodStackItem(y, y + v, _periodColor(context, k)));
                   y += v;
                 }
                 return BarChartGroupData(x: i, barRods: [BarChartRodData(toY: y, width: months.length <= 6 ? 32 : 16, rodStackItems: stack, color: Colors.transparent, borderRadius: BorderRadius.circular(3))]);
@@ -282,7 +282,7 @@ class _PeriodBars extends StatelessWidget {
         )),
       ),
       const SizedBox(height: 8),
-      Wrap(spacing: 16, children: [for (final k in _periodKeys) _Legend(color: _periodColor(k), label: names[k]!)]),
+      Wrap(spacing: 16, children: [for (final k in _periodKeys) _Legend(color: _periodColor(context, k), label: names[k]!)]),
     ]);
   }
 }
@@ -337,7 +337,7 @@ class _CategoryBars extends StatelessWidget {
             SizedBox(width: 130, child: Text(c['category'] as String, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
             Expanded(child: LayoutBuilder(builder: (context, box) => Align(alignment: Alignment.centerLeft, child: Container(
               height: 14, width: math.max(2, box.maxWidth * asNum(c['cost'])!.toDouble() / (maxV == 0 ? 1 : maxV)),
-              decoration: BoxDecoration(color: typeColors['setup'], borderRadius: const BorderRadius.horizontal(right: Radius.circular(4))),
+              decoration: BoxDecoration(color: typeColour(context, 'setup'), borderRadius: const BorderRadius.horizontal(right: Radius.circular(4))),
             )))),
             SizedBox(width: 90, child: Text(money(asNum(c['cost'])), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12))),
           ]),
@@ -382,10 +382,10 @@ class _Settlement extends StatelessWidget {
       _ => [badShares],
     };
     final over = {for (final t in transfers) t['to'] as String}.toList();
-    final colour = settled ? const Color(0xFF3B5E2B) : const Color(0xFF7F4F1F);
+    final colour = context.colour(settled ? 'settle.done.fg' : 'settle.owing.fg');
     return Card(
       margin: EdgeInsets.zero,
-      color: settled ? const Color(0xFFE2F0D9) : const Color(0xFFFCE5CD),
+      color: context.colour(settled ? 'settle.done.bg' : 'settle.owing.bg'),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
         child: Column(children: [
@@ -428,8 +428,8 @@ class _Totals extends StatelessWidget {
                 child: Row(mainAxisAlignment: i == 0 ? MainAxisAlignment.start : MainAxisAlignment.end, children: [
                   if (i == 0 && dot != null) ...[Container(width: 10, height: 10, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)), const SizedBox(width: 8)],
                   Flexible(child: i == 0
-                      ? Text(cells[i], style: TextStyle(fontWeight: bold || head ? FontWeight.w700 : null, color: head ? Colors.white : null))
-                      : FittedBox(fit: BoxFit.scaleDown, child: Text(cells[i], maxLines: 1, style: TextStyle(fontWeight: bold || head ? FontWeight.w700 : null, color: head ? Colors.white : null)))),
+                      ? Text(cells[i], style: TextStyle(fontWeight: bold || head ? FontWeight.w700 : null, color: head ? Theme.of(context).colorScheme.onPrimary : null))
+                      : FittedBox(fit: BoxFit.scaleDown, child: Text(cells[i], maxLines: 1, style: TextStyle(fontWeight: bold || head ? FontWeight.w700 : null, color: head ? Theme.of(context).colorScheme.onPrimary : null)))),
                 ]),
               ),
           ],
@@ -440,7 +440,7 @@ class _Totals extends StatelessWidget {
       child: Column(children: [
         Table(columnWidths: {0: FlexColumnWidth(MediaQuery.of(context).size.width < 600 ? 1.5 : 2.2)}, children: [
           row(['Expense', 'Total', 'Paid', 'To pay'], head: true),
-          for (final r in rows) row([r['label'], money(asNum(r['total'])), money(asNum(r['paid'])), money(asNum(r['toPay']))], dot: typeColors[r['key']]),
+          for (final r in rows) row([r['label'], money(asNum(r['total'])), money(asNum(r['paid'])), money(asNum(r['toPay']))], dot: typeColour(context, r['key'] as String?)),
           row(['Grand total', money(asNum(s['grandTotal'])), money(asNum(s['grandPaid'])), money(asNum(s['grandToPay']))], bold: true),
         ]),
         const Divider(height: 1),
@@ -473,17 +473,14 @@ class _FairChart extends StatelessWidget {
   const _FairChart(this.s);
   final Json s;
 
-  static const _within = Color(0xFF257DE0); // paid + to pay, inside the fair share
-  static const _over = Color(0xFFD9534F);   // the part above the fair share
-  static const _room = Color(0xFFE3E3E3);   // fair share not used yet
-  /// One colour per person for their dotted limit line (and their name).
-  static const personColors = [Color(0xFF6A3FB5), Color(0xFF00897B), Color(0xFFB8860B)];
 
   @override
   Widget build(BuildContext context) {
     final people = ((s['fairSplit'] as Json)['people'] as List).cast<Json>();
     final maxY = people.fold<double>(1, (a, p) => math.max(a, math.max(asNum(p['committed'])!.toDouble(), asNum(p['fairShare'])!.toDouble()))) * 1.2;
-    Color colorOf(int i) => personColors[i % personColors.length];
+    // fair.within / fair.over / fair.room and one colour per person (person.1…3) in assets/theme.txt
+    final within = context.colour('fair.within'), over = context.colour('fair.over'), room = context.colour('fair.room');
+    Color colorOf(int i) => context.colour('person.${i % 3 + 1}');
 
     BarChartRodData rod(Json p) {
       final c = asNum(p['committed'])!.toDouble(), f = asNum(p['fairShare'])!.toDouble();
@@ -493,8 +490,8 @@ class _FairChart extends StatelessWidget {
         color: Colors.transparent,
         borderRadius: BorderRadius.zero,
         rodStackItems: [
-          BarChartRodStackItem(0, math.min(c, f), _within),
-          if (c > f) BarChartRodStackItem(f, c, _over) else BarChartRodStackItem(c, f, _room),
+          BarChartRodStackItem(0, math.min(c, f), within),
+          if (c > f) BarChartRodStackItem(f, c, over) else BarChartRodStackItem(c, f, room),
         ],
       );
     }
@@ -526,14 +523,14 @@ class _FairChart extends StatelessWidget {
             ))),
           ),
           barTouchData: BarTouchData(touchTooltipData: BarTouchTooltipData(
-            getTooltipColor: (_) => Colors.black87,
+            getTooltipColor: (_) => context.colour('chart.tooltip.bg'),
             getTooltipItem: (g, gi, r, ri) {
               final p = people[gi];
               final over = asNum(p['over'])!;
               return BarTooltipItem(
                   '${p['name']}\nPaid + to pay ${money(asNum(p['committed']))}\nFair-share limit ${money(asNum(p['fairShare']))}\n'
                   '${over >= 0 ? 'Over by ${money(over)}' : 'Room left ${money(-over)}'}',
-                  const TextStyle(color: Colors.white, fontSize: 11));
+                  TextStyle(color: context.colour('chart.tooltip.fg'), fontSize: 11));
             },
           )),
           barGroups: [for (var i = 0; i < people.length; i++) BarChartGroupData(x: i, barRods: [rod(people[i])])],
@@ -541,9 +538,9 @@ class _FairChart extends StatelessWidget {
       ),
       const SizedBox(height: 8),
       Wrap(spacing: 14, runSpacing: 4, alignment: WrapAlignment.center, children: [
-        const _Legend(color: _within, label: 'Within share'),
-        const _Legend(color: _over, label: 'Over share'),
-        const _Legend(color: _room, label: 'Share not used yet'),
+        _Legend(color: within, label: 'Within share'),
+        _Legend(color: over, label: 'Over share'),
+        _Legend(color: room, label: 'Share not used yet'),
         for (var i = 0; i < people.length; i++)
           _DashLegend(color: colorOf(i), label: "${people[i]['name']}'s limit ${money(asNum(people[i]['fairShare']))} (${((asNum(people[i]['share']) ?? 0) * 100).round()}%)"),
       ]),
@@ -597,7 +594,7 @@ class _FairTable extends StatelessWidget {
               ]),
           ]),
           if ((asNum(f['unassigned']) ?? 0).abs() >= 1)
-            Padding(padding: const EdgeInsets.only(top: 8), child: Text('Not assigned to anyone yet: ${money(asNum(f['unassigned']))}', style: const TextStyle(color: Color(0xFF7F4F1F)))),
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text('Not assigned to anyone yet: ${money(asNum(f['unassigned']))}', style: TextStyle(color: context.colour('warn.text')))),
         ]),
       ),
     );

@@ -112,7 +112,7 @@ class _SetupScreenState extends State<SetupScreen> {
                 FilterChip(
                   label: Text('$s (${forStatus.where((i) => i['status'] == s).length})'),
                   selected: _filters.of('status').contains(s),
-                  selectedColor: statusColors(s).bg,
+                  selectedColor: statusColors(context, s).bg,
                   onSelected: (_) => setState(() => _filters.toggle('status', s)),
                 ),
           ]),
@@ -142,7 +142,7 @@ class _SetupScreenState extends State<SetupScreen> {
                 children: [
                   for (final i in group)
                     Container(
-                      color: i['status'] == 'TO ORDER' ? null : statusColors(i['status'] as String?).bg.withValues(alpha: 0.45),
+                      color: i['status'] == 'TO ORDER' ? null : statusColors(context, i['status'] as String?).bg.withValues(alpha: 0.45),
                       child: ListTile(
                         title: Text(i['item'] as String),
                         subtitle: Text([i['details'], i['category'], i['bought_by']].where((x) => x != null && '$x'.isNotEmpty).join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),

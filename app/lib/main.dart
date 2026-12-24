@@ -11,6 +11,7 @@ import 'rentals.dart' show setRentals;
 import 'page_memory.dart';
 import 'push.dart';
 import 'reload.dart';
+import 'theme.dart';
 import 'screens/activity.dart';
 import 'screens/bills.dart';
 import 'screens/helpers.dart';
@@ -23,6 +24,7 @@ import 'screens/summary.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await api.restore();
+  await AppTheme.load();
   runApp(const HomeExpensesApp());
 }
 
@@ -33,19 +35,18 @@ class HomeExpensesApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return ValueListenableBuilder<ThemeMode>(valueListenable: AppTheme.mode, builder: (context, mode, _) => MaterialApp(
       title: 'Home expenses',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: messengerKey,
-      theme: ThemeData(
-        colorSchemeSeed: const Color(0xFF4F81BD),
-        useMaterial3: true,
-        inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
-      ),
+      // colours: assets/theme.txt
+      theme: AppTheme.build(Brightness.light),
+      darkTheme: AppTheme.build(Brightness.dark),
+      themeMode: mode,
       // one root for every address (e.g. …/#/helpers); the open page is restored by PageMemory
       onGenerateInitialRoutes: (_) => singleRootRoute(const _Root()),
       onGenerateRoute: (settings) => MaterialPageRoute(builder: (_) => const _Root(), settings: settings),
-    );
+    ));
   }
 }
 
@@ -250,7 +251,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       body: Column(children: [
         if (api.viewingAsAdmin)
           MaterialBanner(
-            backgroundColor: const Color(0xFFFFF2CC),
+            backgroundColor: context.colour('banner.admin'),
             leading: const Icon(Icons.admin_panel_settings_outlined),
             content: Text("Admin view of ${api.family!['name']} – you're not a member; changes are logged as you."),
             actions: [TextButton(onPressed: () async {
@@ -262,14 +263,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         if (!api.canEdit)
           MaterialBanner(
-            backgroundColor: const Color(0xFFEDEDED),
+            backgroundColor: context.colour('banner.readonly'),
             leading: const Icon(Icons.visibility_outlined),
             content: Text("You're looking at ${api.viewedHome?['name'] ?? 'another home'}. Only its members can make changes."),
             actions: [TextButton(onPressed: () => api.view(null), child: const Text('Back to my home'))],
           ),
         if (api.viewingFamily)
           MaterialBanner(
-            backgroundColor: const Color(0xFFE8F0E0),
+            backgroundColor: context.colour('banner.family'),
             leading: const Icon(Icons.diversity_3_outlined),
             content: Text("Family expenses – shared by every home of ${api.family!['name']} (e.g. functions). "
                 "The split ${api.isOwner ? 'is set in' : 'is set by the head of the family in'} Settings → Family."),
@@ -277,7 +278,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         if (api.announcement != null)
           MaterialBanner(
-            backgroundColor: const Color(0xFFD6E6F5),
+            backgroundColor: context.colour('banner.news'),
             leading: const Icon(Icons.campaign_outlined),
             content: Text(api.announcement!),
             actions: const [SizedBox.shrink()],
@@ -342,8 +343,8 @@ class HomeSwitcher extends StatelessWidget {
             Icon('${h['id']}' == current ? Icons.radio_button_checked : Icons.radio_button_unchecked, size: 18),
             const SizedBox(width: 10),
             Expanded(child: Text(h['name'] as String)),
-            if (h['id'] == mine) const Text('your home', style: TextStyle(fontSize: 11, color: Colors.grey)),
-            if (h['ownership'] == 'owned') const Padding(padding: EdgeInsets.only(left: 6), child: Text('owned', style: TextStyle(fontSize: 11, color: Colors.grey))),
+            if (h['id'] == mine) Text('your home', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            if (h['ownership'] == 'owned') Padding(padding: const EdgeInsets.only(left: 6), child: Text('owned', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant))),
           ])),
         const PopupMenuDivider(),
         PopupMenuItem(value: 'family', child: Row(children: [

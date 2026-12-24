@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../api.dart';
 import '../live.dart';
+import '../theme.dart';
 
 /// Everything anyone changed, newest first. Opening it marks everything as read.
 class ActivityScreen extends StatelessWidget {
@@ -33,7 +34,7 @@ class ActivityScreen extends StatelessWidget {
             for (final a in items)
               Card(
                 margin: const EdgeInsets.only(bottom: 6),
-                color: (a['id'] as int) > lastRead && a['actor'] != api.userName ? const Color(0xFFEEF3FA) : null,
+                color: (a['id'] as int) > lastRead && a['actor'] != api.userName ? context.colour('unread') : null,
                 child: ListTile(
                   leading: Icon(_icons[a['action']] ?? Icons.notifications_none),
                   title: Text(a['summary'] as String),

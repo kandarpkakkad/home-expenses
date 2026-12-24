@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'theme.dart';
+
+/// Screens get `context.colour(name)` with the formatting helpers.
+export 'theme.dart' show PaletteOf;
+
 final _rupee = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
 /// ₹1,23,456 (Indian grouping). Null shows as a dash.
@@ -49,22 +54,16 @@ String defaultMonth(List<String> months) {
   return now.compareTo(months.first) < 0 ? months.first : months.last;
 }
 
-/// Status colours carried over from the sheet.
-({Color bg, Color fg}) statusColors(String? status) {
-  switch (status) {
-    case 'PAID':
-    case 'RECEIVED':
-      return (bg: const Color(0xFFE2F0D9), fg: const Color(0xFF3B5E2B));
-    case 'PARTIALLY PAID':
-    case 'ALREADY HAVE':
-      return (bg: const Color(0xFFD6E6F5), fg: const Color(0xFF2F5A8A));
-    case 'ORDERED':
-      return (bg: const Color(0xFFE4DDF4), fg: const Color(0xFF5B3F8C));
-    case 'ADDED TO CART':
-      return (bg: const Color(0xFFFFF2CC), fg: const Color(0xFF7F6000));
-    default:
-      return (bg: const Color(0xFFEEEEEE), fg: const Color(0xFF555555));
-  }
+/// Status colours (carried over from the sheet; light and dark values are in assets/theme.txt).
+({Color bg, Color fg}) statusColors(BuildContext context, String? status) {
+  final k = switch (status) {
+    'PAID' || 'RECEIVED' => 'done',
+    'PARTIALLY PAID' || 'ALREADY HAVE' => 'partial',
+    'ORDERED' => 'ordered',
+    'ADDED TO CART' => 'cart',
+    _ => 'other',
+  };
+  return (bg: context.colour('status.$k.bg'), fg: context.colour('status.$k.fg'));
 }
 
 class StatusChip extends StatelessWidget {
@@ -72,7 +71,7 @@ class StatusChip extends StatelessWidget {
   final String? status;
   @override
   Widget build(BuildContext context) {
-    final c = statusColors(status);
+    final c = statusColors(context, status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(12)),
@@ -81,15 +80,15 @@ class StatusChip extends StatelessWidget {
   }
 }
 
-/// Colour per expense type, used the same way in every chart.
-const typeColors = {
-  'setup': Color(0xFF257DE0),
-  'rental': Color(0xFFF47230),
-  'rent': Color(0xFFF47230),
-  'bills': Color(0xFF00B894),
-  'household': Color(0xFFF2A600),
-  'helpers': Color(0xFFEE7FAC),
-};
+/// Colour per expense type, used the same way in every chart (chart.TYPE in assets/theme.txt).
+const chartTypes = {'setup', 'rental', 'rent', 'bills', 'household', 'helpers'};
+Color typeColour(BuildContext context, String? type) => context.colour(chartTypes.contains(type) ? 'chart.$type' : 'chart.other');
+
+/// Text on a chart colour: the theme's light or dark label colour, whichever reads better on it.
+Color chartLabelOn(BuildContext context, Color fill) {
+  final light = context.colour('chart.label.on-dark'), dark = context.colour('chart.label.on-light');
+  return contrastRatio(light, fill) >= contrastRatio(dark, fill) ? light : dark;
+}
 
 void showError(BuildContext context, Object e) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));

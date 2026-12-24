@@ -10,10 +10,12 @@ import 'format.dart';
 import 'live.dart';
 import 'page_memory.dart';
 import 'password_field.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await api.restore();
+  await AppTheme.load();
   runApp(const AdminApp());
 }
 
@@ -31,15 +33,17 @@ class AdminApp extends StatelessWidget {
   const AdminApp({super.key});
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return ValueListenableBuilder<ThemeMode>(valueListenable: AppTheme.mode, builder: (context, mode, _) => MaterialApp(
       title: 'Home expenses – Admin',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messenger,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF7B3FB5), useMaterial3: true,
-          inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder())),
+      // colours: assets/theme.txt
+      theme: AppTheme.build(Brightness.light, seed: 'admin.seed'),
+      darkTheme: AppTheme.build(Brightness.dark, seed: 'admin.seed'),
+      themeMode: mode,
       onGenerateInitialRoutes: (_) => singleRootRoute(const _AdminRoot()),
       onGenerateRoute: (settings) => MaterialPageRoute(builder: (_) => const _AdminRoot(), settings: settings),
-    );
+    ));
   }
 }
 
@@ -79,7 +83,7 @@ class _AdminLoginState extends State<_AdminLogin> {
         body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: Padding(
           padding: const EdgeInsets.all(24),
           child: AutofillGroup(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Icon(Icons.admin_panel_settings_outlined, size: 52, color: Color(0xFF7B3FB5)),
+            Icon(Icons.admin_panel_settings_outlined, size: 52, color: context.colour('admin.logo')),
             const SizedBox(height: 8),
             Text('Home expenses admin', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 24),
@@ -95,11 +99,28 @@ class _AdminLoginState extends State<_AdminLogin> {
 }
 
 /// Signed in: admins get the console, everyone else is told politely.
-class _AdminGate extends StatelessWidget {
+/// A page load keeps only the sign-in, so who you are (admin or not) is loaded fresh first.
+class _AdminGate extends StatefulWidget {
   const _AdminGate();
+  @override
+  State<_AdminGate> createState() => _AdminGateState();
+}
+
+class _AdminGateState extends State<_AdminGate> {
+  bool _loaded = false;
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      try { await api.refreshSession(); } catch (_) {}
+      if (mounted) setState(() => _loaded = true);
+    }();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (api.isAdmin) return const _Console();
+    if (!_loaded) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     return Scaffold(body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text("This account isn't an admin."),
       const SizedBox(height: 12),
@@ -156,6 +177,7 @@ class _ConsoleState extends State<_Console> {
             await api.clearCacheKeepAuth();
             web.window.location.reload();
           }),
+          const ThemeModeButton(),
           ...wide
             ? [
                 TextButton.icon(onPressed: () => web.window.location.assign('/'), icon: const Icon(Icons.open_in_new, size: 18), label: const Text('Open app')),
@@ -228,7 +250,7 @@ class _Overview extends StatelessWidget {
         load: () async => await api.get('/api/admin/overview') as Json,
         builder: (context, o) {
           Widget tile(String label, Object? value, IconData icon, int tab, {bool alert = false}) => SizedBox(width: 220, child: Card(
-                color: alert ? const Color(0xFFFFF2CC) : null,
+                color: alert ? context.colour('admin.alert') : null,
                 child: InkWell(onTap: () => onGo(tab), child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Icon(icon), const SizedBox(height: 8),
                   Text('$value', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
@@ -294,7 +316,7 @@ class _RequestsState extends State<_Requests> {
                 Padding(padding: const EdgeInsets.only(top: 6), child: Text(
                     '${r['status'] == 'approved' ? 'Approved ${r['scope'] == 'global' ? 'for everyone' : 'for this family'}' : 'Rejected'}'
                     '${r['adminNote'] != null ? ' – ${r['adminNote']}' : ''}',
-                    style: TextStyle(color: r['status'] == 'approved' ? Colors.green.shade700 : Colors.red.shade700))),
+                    style: TextStyle(color: context.colour(r['status'] == 'approved' ? 'good' : 'bad')))),
               if (r['status'] == 'pending') ...[
                 const SizedBox(height: 10),
                 Wrap(spacing: 8, runSpacing: 8, children: [

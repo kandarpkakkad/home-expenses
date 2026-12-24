@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'password_field.dart';
+import 'theme.dart';
 import 'turnstile.dart';
 
 /// Links opened from outside: ?invite=CODE (join a family) and ?reset=TOKEN (new password).
@@ -27,7 +28,7 @@ class _AuthFrame extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 400),
             child: AutofillGroup(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Icon(Icons.home_work_outlined, size: 52, color: Color(0xFF2F6DB5)),
+                Icon(Icons.home_work_outlined, size: 52, color: context.colour('logo')),
                 const SizedBox(height: 8),
                 Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
                 if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(subtitle!, textAlign: TextAlign.center)),

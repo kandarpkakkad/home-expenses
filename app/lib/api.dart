@@ -76,8 +76,8 @@ class Api {
     throw StateError('Build the Android app with --dart-define=API_URL=https://<your worker>');
   }
 
-  /// Saved keys that survive a refresh: only the sign-in.
-  static const _authKeys = {'token', 'userName'};
+  /// Saved keys that survive a refresh: the sign-in and the light / dark choice (a setting, not a cache).
+  static const _authKeys = {'token', 'userName', 'themeMode'};
 
   /// Forget everything saved on this device except the sign-in (family, homes, which home was open,
   /// the remembered page…). The app then loads all of it fresh from the server.

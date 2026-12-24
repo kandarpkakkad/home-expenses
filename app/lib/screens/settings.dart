@@ -8,6 +8,7 @@ import '../live.dart';
 import '../password_field.dart';
 import '../push.dart';
 import '../rentals.dart';
+import '../theme.dart' show ThemeModePicker;
 import '../version.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -413,6 +414,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   : null,
             ),
           ])),
+          const SectionTitle('Appearance'),
+          const Card(child: Padding(
+            padding: EdgeInsets.all(12),
+            // light / dark colours are set in assets/theme.txt
+            child: Align(alignment: Alignment.centerLeft, child: ThemeModePicker()),
+          )),
           SectionTitle('Lists', trailing: TextButton.icon(onPressed: _requestChoice, icon: const Icon(Icons.add, size: 18), label: const Text('Ask for a new one'))),
           Card(child: Column(children: [
             for (final e in _listNames.entries)
@@ -439,7 +446,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           if (r['adminNote'] != null) '“${r['adminNote']}”',
                         ].join(' · ')),
                         trailing: Icon(switch (r['status']) { 'approved' => Icons.check_circle, 'rejected' => Icons.cancel, _ => Icons.hourglass_empty },
-                            color: switch (r['status']) { 'approved' => Colors.green, 'rejected' => Colors.redAccent, _ => Colors.grey }, size: 20),
+                            color: switch (r['status']) { 'approved' => context.colour('good'), 'rejected' => context.colour('bad'), _ => Theme.of(context).colorScheme.onSurfaceVariant }, size: 20),
                       ),
                   ],
                 );

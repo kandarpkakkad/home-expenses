@@ -80,7 +80,7 @@ class _HelpersScreenState extends State<HelpersScreen> {
               if (payments.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No helper payments for this month')),
               for (final p in payments)
                 Container(
-                  color: p['status'] == 'TO PAY' ? null : statusColors(p['status'] as String?).bg.withValues(alpha: 0.5),
+                  color: p['status'] == 'TO PAY' ? null : statusColors(context, p['status'] as String?).bg.withValues(alpha: 0.5),
                   child: ListTile(
                     title: Text(p['role'] as String),
                     subtitle: Text([

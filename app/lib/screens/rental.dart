@@ -109,7 +109,7 @@ class _RentalScreenState extends State<RentalScreen> {
                       if (rows.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No payments yet – add a rent period above')),
                       for (final r in rows)
                         Container(
-                          color: r['status'] == 'TO PAY' ? null : statusColors(r['status'] as String?).bg.withValues(alpha: 0.5),
+                          color: r['status'] == 'TO PAY' ? null : statusColors(context, r['status'] as String?).bg.withValues(alpha: 0.5),
                           child: ListTile(
                             title: Text(r['item'] as String),
                             subtitle: Text([
