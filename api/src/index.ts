@@ -3,7 +3,7 @@ import { BadRequest, cleanBody, RESOURCES } from "./resources";
 import { buildSummary } from "./summary";
 import { describe } from "./activity";
 import { notifyOthers } from "./push";
-import { agreementOf, dueFor, loadTerms, monthsOrRecent, runReminders, syncHelperSchedule, syncRentSchedule, todayIST, type Term } from "./schedule";
+import { agreementOf, dueFor, homesWithCycles, loadTerms, monthsBetween, monthsOrRecent, runReminders, syncHelperSchedule, syncRentSchedule, todayIST, type Term } from "./schedule";
 import { accountRoutes, currentFamily, HttpError, publicRoutes, type FamilyEnv, type FamilyRef } from "./family";
 import { adminRoutes } from "./admin";
 
@@ -33,6 +33,13 @@ async function body(req: Request): Promise<unknown> {
 }
 
 type Row = Record<string, unknown>;
+
+/** A home_id in a request must be one of this family's homes. */
+async function checkHome(db: D1Database, fam: number, data: Row) {
+  if (data.home_id == null) return;
+  const ok = await db.prepare(`SELECT 1 FROM homes WHERE id = ? AND family_id = ?`).bind(data.home_id, fam).first();
+  if (!ok) throw new BadRequest("That home isn't in this family");
+}
 const UNTOUCHED = `status = 'TO PAY' AND amount_paid IS NULL AND paid_on IS NULL AND paid_by IS NULL AND notes IS NULL`;
 
 /** A rent period must have a sensible range and not overlap another period of the same family. */
@@ -40,9 +47,9 @@ async function checkTerm(db: D1Database, fam: number, t: Row, id: number | null)
   const start = String(t.start_date), end = String(t.end_date), due = Number(t.due_day);
   if (start > end) throw new BadRequest("The end date must be after the start date");
   if (!(due >= 1 && due <= 28)) throw new BadRequest("Pay-by day must be between 1 and 28");
-  const clash = await db.prepare(`SELECT start_date, end_date FROM rent_terms WHERE family_id = ? AND id != ? AND start_date <= ? AND end_date >= ?`)
-    .bind(fam, id ?? -1, end, start).first<Term>();
-  if (clash) throw new BadRequest(`Overlaps the rent period ${clash.start_date} – ${clash.end_date}`);
+  const clash = await db.prepare(`SELECT start_date, end_date FROM rent_terms WHERE family_id = ? AND id != ? AND home_id IS ? AND start_date <= ? AND end_date >= ?`)
+    .bind(fam, id ?? -1, t.home_id ?? null, end, start).first<Term>();
+  if (clash) throw new BadRequest(`Overlaps this home's rent period ${clash.start_date} – ${clash.end_date}`);
 }
 
 /** After a write: keep schedules in step, log it to the family's feed, push it to the other members. */
@@ -116,7 +123,12 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
   if (!family) return fail(409, "You're not in a family yet – create one or join with an invite");
   const fam = family.id;
 
-  if (path[0] === "summary" && method === "GET") return json(await buildSummary(env.DB, fam));
+  if (path[0] === "summary" && method === "GET") {
+    const q = new URL(req.url).searchParams;
+    const from = q.get("from"), to = q.get("to");
+    const ok = (d: string | null) => d && /^\d{4}-\d{2}-\d{2}$/.test(d);
+    return json(await buildSummary(env.DB, fam, ok(from) && ok(to) ? { from: from!, to: to! } : null));
+  }
 
   // Activity feed: newest first; "unread" = newer than my read marker and done by someone else
   if (path[0] === "activity" && path.length === 1 && method === "GET") {
@@ -151,9 +163,18 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
 
   // The rental agreement (from rent_terms); months fall back to the year around today without one
   if (path[0] === "agreement" && method === "GET") {
-    const terms = await loadTerms(env.DB, fam);
-    const ag = agreementOf(terms);
-    return json({ start: ag?.start ?? null, end: ag?.end ?? null, months: monthsOrRecent(ag), terms });
+    const [terms, { homes, currentHomeId }] = await Promise.all([loadTerms(env.DB, fam), homesWithCycles(env.DB, fam)]);
+    const current = homes.find((h) => h.id === currentHomeId) ?? null;
+    const all = agreementOf(terms);
+    // month pickers: from the first home's start to the later of the last home's end and next month
+    const today = todayIST();
+    const months = all ? monthsBetween(all.start < today ? all.start : today, all.end > today ? all.end : today) : monthsOrRecent(null);
+    return json({
+      // the current home's cycle (older app versions read start / end / terms)
+      start: current?.start ?? all?.start ?? null, end: current?.end ?? all?.end ?? null,
+      months, terms: terms.filter((t) => current == null || t.home_id === current.id),
+      homes, currentHomeId,
+    });
   }
   if (path[0] === "due" && method === "GET") {
     const month = new URL(req.url).searchParams.get("month") ?? todayIST().slice(0, 7);
@@ -168,9 +189,14 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
 
     if (method === "GET" && id === null) {
       const month = new URL(req.url).searchParams.get("month");
-      const byMonth = month && res.monthColumn ? ` AND ${res.monthColumn} = ?` : "";
-      const stmt = env.DB.prepare(`SELECT * FROM ${res.table} WHERE family_id = ?${byMonth} ORDER BY ${res.orderBy}`);
-      const { results } = await (byMonth ? stmt.bind(fam, month) : stmt.bind(fam)).all();
+      const home = new URL(req.url).searchParams.get("home");
+      const where: string[] = ["family_id = ?"], args: unknown[] = [fam];
+      if (month && res.monthColumn) { where.push(`${res.monthColumn} = ?`); args.push(month); }
+      if (home && res.homeColumn) {
+        if (home === "none") where.push(`${res.homeColumn} IS NULL`);
+        else { where.push(`${res.homeColumn} = ?`); args.push(Number(home)); }
+      }
+      const { results } = await env.DB.prepare(`SELECT * FROM ${res.table} WHERE ${where.join(" AND ")} ORDER BY ${res.orderBy}`).bind(...args).all();
       return json(results);
     }
     if (method === "GET" && id !== null) {
@@ -179,7 +205,10 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
     }
     if (method === "POST" && id === null) {
       const data = cleanBody(res, await body(req), true);
+      await checkHome(env.DB, fam, data);
       if (path[0] === "rent_terms") await checkTerm(env.DB, fam, data, null);
+      if (path[0] === "setup_items" && data.purchase_date == null && (data.status === "ORDERED" || data.status === "RECEIVED")) data.purchase_date = todayIST();
+      if (path[0] === "settlements" && data.from_name === data.to_name) throw new BadRequest("Pick two different people");
       const cols = Object.keys(data);
       const row = await env.DB.prepare(`INSERT INTO ${res.table} (family_id, ${cols.join(",")}) VALUES (?, ${cols.map(() => "?").join(",")}) RETURNING *`)
         .bind(fam, ...cols.map((c) => data[c])).first<Row>();
@@ -192,7 +221,12 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
       if (!cols.length) throw new BadRequest("Nothing to update");
       const before = await env.DB.prepare(`SELECT * FROM ${res.table} WHERE id = ? AND family_id = ?`).bind(id, fam).first<Row>();
       if (!before) return fail(404, "Not found");
+      await checkHome(env.DB, fam, data);
       if (path[0] === "rent_terms") await checkTerm(env.DB, fam, { ...before, ...data }, id);
+      // the day an item was ordered / received is when it was bought (for period summaries)
+      if (path[0] === "setup_items" && !("purchase_date" in data) && before.purchase_date == null
+          && (data.status === "ORDERED" || data.status === "RECEIVED") && data.status !== before.status) data.purchase_date = todayIST();
+      if (path[0] === "setup_items" && "purchase_date" in data) cols.splice(0, cols.length, ...Object.keys(data));
       const row = await env.DB.prepare(`UPDATE ${res.table} SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = datetime('now')
           WHERE id = ? AND family_id = ? RETURNING *`).bind(...cols.map((c) => data[c]), id, fam).first<Row>();
       if (row) await record(req, env, ctx, claims, fam, "updated", path[0], before, row);

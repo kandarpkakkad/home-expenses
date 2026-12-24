@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api.dart';
 import '../edit_sheet.dart';
 import '../format.dart';
+import '../homes.dart';
 import '../live.dart';
 
 const payStatuses = ['TO PAY', 'PARTIALLY PAID', 'PAID'];
@@ -21,76 +22,6 @@ List<Field> get rentalFields => [
   Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
 
-class RentalScreen extends StatelessWidget {
-  const RentalScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => editRecord(context, resource: 'rental_payments', title: 'rental payment', fields: rentalFields, initial: const {'type': 'One-time', 'status': 'TO PAY', 'refundable': 0}),
-        icon: const Icon(Icons.add), label: const Text('Add'),
-      ),
-      body: Live<(List<Json>, List<Json>)>(
-        load: () async {
-          final r = await Future.wait([api.get('/api/rental_payments'), api.get('/api/rent_terms')]);
-          return ((r[0] as List).cast<Json>(), (r[1] as List).cast<Json>());
-        },
-        builder: (context, data) {
-          final (rows, terms) = data;
-          final total = rows.fold<num>(0, (a, r) => a + (asNum(r['amount']) ?? 0));
-          final paid = rows.fold<num>(0, (a, r) => a + (asNum(r['amount_paid']) ?? 0));
-          return PageBody(children: [
-            _AgreementCard(terms),
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Wrap(spacing: 24, runSpacing: 8, children: [
-                  _stat(context, 'Total for the agreement', money(total)),
-                  _stat(context, 'Paid so far', money(paid)),
-                  _stat(context, 'Still to pay', money(total - paid)),
-                ]),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Card(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              child: Column(children: [
-                for (final r in rows)
-                  Container(
-                    color: r['status'] == 'TO PAY' ? null : statusColors(r['status'] as String?).bg.withValues(alpha: 0.5),
-                    child: ListTile(
-                      title: Text(r['item'] as String),
-                      subtitle: Text([
-                        if (r['from_date'] != null) r['to_date'] != null ? '${dateLabel(r['from_date'])} – ${dateLabel(r['to_date'])}' : dateLabel(r['from_date']),
-                        if (r['paid_by'] != null) 'Paid by ${r['paid_by']}',
-                        if (asNum(r['amount_paid']) != null && r['status'] != 'PAID') 'paid ${money(asNum(r['amount_paid']))}',
-                        if (r['refundable'] == 1) 'refundable',
-                      ].join(' · ')),
-                      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                        Text(money(asNum(r['amount'])), style: const TextStyle(fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 4),
-                        StatusChip(r['status'] as String?),
-                      ]),
-                      onTap: () => editRecord(context, resource: 'rental_payments', title: 'rental payment', fields: rentalFields, record: r),
-                    ),
-                  ),
-              ]),
-            ),
-          ]);
-        },
-      ),
-    );
-  }
-}
-
-Widget _stat(BuildContext context, String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text(label, style: Theme.of(context).textTheme.bodySmall),
-      Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-    ]);
-
 final termFields = [
   const Field('start_date', 'From', FieldType.date, required: true),
   const Field('end_date', 'To (last day)', FieldType.date, required: true),
@@ -99,9 +30,183 @@ final termFields = [
   const Field('notes', 'Notes', FieldType.text, multiline: true),
 ];
 
-/// The rental agreement: one or more rent periods (extensions / rent changes).
+/// Rent: one home (rental cycle) at a time – the current one by default; previous homes are a tap away.
+class RentalScreen extends StatefulWidget {
+  const RentalScreen({super.key});
+  @override
+  State<RentalScreen> createState() => _RentalScreenState();
+}
+
+class _RentalScreenState extends State<RentalScreen> {
+  int? _homeId; // null = the current home
+
+  int? get _selected => homeById(_homeId)?['id'] as int? ?? currentHomeId;
+
+  Future<(List<Json>, List<Json>)> _load() async {
+    final h = _selected;
+    if (h == null) return (const <Json>[], const <Json>[]);
+    final r = await Future.wait([api.get('/api/rental_payments?home=$h'), api.get('/api/rent_terms?home=$h')]);
+    return ((r[0] as List).cast<Json>(), (r[1] as List).cast<Json>());
+  }
+
+  Future<void> _newHome() async {
+    final before = homes.map((h) => h['id']).toSet();
+    final saved = await editRecord(context, resource: 'homes', title: 'home', fields: homeFields);
+    if (!saved) return;
+    await Future<void>.delayed(const Duration(milliseconds: 600)); // the shell reloads the homes list
+    final added = homes.where((h) => !before.contains(h['id'])).firstOrNull;
+    if (added != null && mounted) {
+      setState(() => _homeId = added['id'] as int);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Home added – now add its rent period')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final home = homeById(_selected);
+    return Scaffold(
+      floatingActionButton: home == null ? null : FloatingActionButton.extended(
+        onPressed: () => editRecord(context, resource: 'rental_payments', title: 'rental payment', fields: rentalFields,
+            initial: {'home_id': home['id'], 'type': 'One-time', 'status': 'TO PAY', 'refundable': 0}),
+        icon: const Icon(Icons.add), label: const Text('Add'),
+      ),
+      body: home == null
+          ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.home_outlined, size: 48),
+              const SizedBox(height: 8),
+              const Text('No rented home yet', style: TextStyle(fontSize: 18)),
+              const Text('Add your home to track rent, deposit and reminders.', textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.icon(onPressed: _newHome, icon: const Icon(Icons.add_home_outlined), label: const Text('Add your home')),
+            ])))
+          : Live<(List<Json>, List<Json>)>(
+              key: ValueKey(home['id']),
+              load: _load,
+              builder: (context, data) {
+                final (rows, terms) = data;
+                final total = rows.fold<num>(0, (a, r) => a + (asNum(r['amount']) ?? 0));
+                final paid = rows.fold<num>(0, (a, r) => a + (asNum(r['amount_paid']) ?? 0));
+                final others = homes.where((h) => h['id'] != home['id']).toList();
+                return PageBody(children: [
+                  _HomeCard(home: home, isCurrent: home['id'] == currentHomeId),
+                  _AgreementCard(home: home, terms: terms),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Wrap(spacing: 24, runSpacing: 8, children: [
+                        _stat(context, 'Total for this home', money(total)),
+                        _stat(context, 'Paid so far', money(paid)),
+                        _stat(context, 'Still to pay', money(total - paid)),
+                      ]),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(children: [
+                      if (rows.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No payments yet – add a rent period above')),
+                      for (final r in rows)
+                        Container(
+                          color: r['status'] == 'TO PAY' ? null : statusColors(r['status'] as String?).bg.withValues(alpha: 0.5),
+                          child: ListTile(
+                            title: Text(r['item'] as String),
+                            subtitle: Text([
+                              if (r['from_date'] != null) r['to_date'] != null ? '${dateLabel(r['from_date'])} – ${dateLabel(r['to_date'])}' : dateLabel(r['from_date']),
+                              if (r['paid_by'] != null) 'Paid by ${r['paid_by']}',
+                              if (asNum(r['amount_paid']) != null && r['status'] != 'PAID') 'paid ${money(asNum(r['amount_paid']))}',
+                              if (r['refundable'] == 1) 'refundable',
+                            ].join(' · ')),
+                            trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                              Text(money(asNum(r['amount'])), style: const TextStyle(fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 4),
+                              StatusChip(r['status'] as String?),
+                            ]),
+                            onTap: () => editRecord(context, resource: 'rental_payments', title: 'rental payment', fields: rentalFields, record: r),
+                          ),
+                        ),
+                    ]),
+                  ),
+                  const SizedBox(height: 10),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(children: [
+                      if (others.isNotEmpty)
+                        ExpansionTile(
+                          key: const PageStorageKey('other-homes'),
+                          leading: const Icon(Icons.history),
+                          title: Text(home['id'] == currentHomeId ? 'Previous homes (${others.length})' : 'Other homes (${others.length})'),
+                          children: [
+                            for (final h in others)
+                              ListTile(
+                                leading: Icon(h['id'] == currentHomeId ? Icons.home : Icons.home_outlined),
+                                title: Text('${h['nickname']}${h['id'] == currentHomeId ? ' (current)' : ''}'),
+                                subtitle: Text([homeCycle(h), homeAddress(h)].where((x) => x.isNotEmpty).join(' · ')),
+                                onTap: () => setState(() => _homeId = h['id'] as int),
+                              ),
+                          ],
+                        ),
+                      ListTile(leading: const Icon(Icons.add_home_outlined), title: const Text('Move to a new home'),
+                          subtitle: const Text('Starts a new rental cycle; this home stays in "Previous homes"'), onTap: _newHome),
+                    ]),
+                  ),
+                ]);
+              },
+            ),
+    );
+  }
+}
+
+class _HomeCard extends StatelessWidget {
+  const _HomeCard({required this.home, required this.isCurrent});
+  final Json home;
+  final bool isCurrent;
+
+  @override
+  Widget build(BuildContext context) {
+    final address = homeAddress(home);
+    final phone = home['landlord_phone'] as String?;
+    final map = home['map_url'] as String?;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(isCurrent ? Icons.home : Icons.home_outlined, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${home['nickname']}', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600))),
+            Chip(label: Text(isCurrent ? 'Current home' : 'Previous home'), visualDensity: VisualDensity.compact),
+            IconButton(tooltip: 'Edit home', icon: const Icon(Icons.edit_outlined),
+                onPressed: () => editRecord(context, resource: 'homes', title: 'home', fields: homeFields, record: home)),
+          ]),
+          if (address.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 32, top: 2), child: Text(address)),
+          Padding(padding: const EdgeInsets.only(left: 32, top: 2), child: Text(homeCycle(home), style: Theme.of(context).textTheme.bodySmall)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 4, runSpacing: 4, children: [
+            if (home['landlord_name'] != null || phone != null)
+              TextButton.icon(
+                onPressed: phone == null ? null : () => callNumber(context, phone),
+                icon: const Icon(Icons.call_outlined, size: 18),
+                label: Text('${home['landlord_name'] ?? 'Landlord'}${phone != null ? ' · $phone' : ''}'),
+              ),
+            if (map != null)
+              TextButton.icon(onPressed: () => openLink(context, map), icon: const Icon(Icons.map_outlined, size: 18), label: const Text('Open in Maps')),
+            TextButton.icon(onPressed: () => pinMyLocation(context, home), icon: const Icon(Icons.my_location, size: 18),
+                label: Text(map == null ? 'Pin my location' : 'Re-pin here')),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+/// This home's rent periods (extensions / rent changes).
 class _AgreementCard extends StatelessWidget {
-  const _AgreementCard(this.terms);
+  const _AgreementCard({required this.home, required this.terms});
+  final Json home;
   final List<Json> terms;
 
   @override
@@ -110,11 +215,12 @@ class _AgreementCard extends StatelessWidget {
     Map<String, dynamic> nextTerm() {
       if (last == null) {
         final now = DateTime.now();
-        return {'start_date': ymd(now), 'end_date': ymd(DateTime(now.year + 1, now.month, now.day).subtract(const Duration(days: 1))), 'due_day': 5};
+        return {'home_id': home['id'], 'start_date': ymd(now), 'end_date': ymd(DateTime(now.year + 1, now.month, now.day).subtract(const Duration(days: 1))), 'due_day': 5};
       }
       final end = DateTime.parse(last['end_date'] as String);
       final start = end.add(const Duration(days: 1));
       return {
+        'home_id': home['id'],
         'start_date': ymd(start),
         'end_date': ymd(DateTime(start.year + 1, start.month, start.day).subtract(const Duration(days: 1))),
         'monthly_rent': last['monthly_rent'],
@@ -152,7 +258,7 @@ class _AgreementCard extends StatelessWidget {
             ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text('Rent months below follow these periods. A month split across two rents is charged by days. '
+            child: Text('Rent months follow these periods. A month split across two rents is charged by days. '
                 'Months already paid are never changed.', style: TextStyle(fontSize: 12)),
           ),
         ]),
@@ -160,3 +266,8 @@ class _AgreementCard extends StatelessWidget {
     );
   }
 }
+
+Widget _stat(BuildContext context, String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text(label, style: Theme.of(context).textTheme.bodySmall),
+      Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+    ]);

@@ -5,26 +5,74 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../format.dart';
+import '../edit_sheet.dart' show people;
+import '../homes.dart';
 import '../live.dart';
+import '../periods.dart';
 
-class SummaryScreen extends StatelessWidget {
+class SummaryScreen extends StatefulWidget {
   const SummaryScreen({super.key});
+  @override
+  State<SummaryScreen> createState() => _SummaryScreenState();
+}
+
+class _SummaryScreenState extends State<SummaryScreen> {
+  int _fyStart = 4; // from the server (app config); April
+  late Period _period = periodFor(PeriodKind.month, DateTime.now(), _fyStart);
+
+  void _setKind(PeriodKind k) {
+    setState(() {
+      if (k == PeriodKind.home) {
+        _period = homePeriod(homeById(currentHomeId) ?? const {}) ?? _period;
+      } else {
+        _period = periodFor(k, DateTime.now(), _fyStart);
+      }
+    });
+  }
+
+  void _shift(int dir) {
+    setState(() {
+      if (_period.kind != PeriodKind.home) {
+        _period = shiftPeriod(_period, dir, _fyStart);
+        return;
+      }
+      // homes in date order; ‹ › moves between them
+      final hs = homes.map(homePeriod).whereType<Period>().toList()..sort((a, b) => a.start.compareTo(b.start));
+      final i = hs.indexWhere((h) => h.homeId == _period.homeId);
+      if (i + dir >= 0 && i + dir < hs.length) _period = hs[i + dir];
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return Live<Json>(
-      load: () async => await api.get('/api/summary') as Json,
+      key: ValueKey('${_period.from}..${_period.to}'),
+      load: () async {
+        final s = await api.get('/api/summary?from=${_period.from}&to=${_period.to}') as Json;
+        final fy = (s['yearStartMonth'] as int?) ?? 4;
+        if (fy != _fyStart) {
+          // the financial year starts in a different month than assumed: recompute the period
+          WidgetsBinding.instance.addPostFrameCallback((_) => setState(() {
+            _fyStart = fy;
+            if (_period.kind != PeriodKind.month && _period.kind != PeriodKind.home) _period = periodFor(_period.kind, _period.start, fy);
+          }));
+        }
+        return s;
+      },
       builder: (context, s) {
+        final p = s['period'] as Json?;
         final wide = MediaQuery.of(context).size.width > 900;
         final charts = [
-          _Card(title: 'Spent so far, by expense type', child: _SpentPie(s)),
-          _Card(title: 'Share vs fair share', subtitle: 'Dotted line = each person\'s fair-share limit · red = over their share', child: _FairChart(s)),
+          _Card(title: 'Spent in this period, by type', child: _PeriodPie(p)),
+          _Card(title: 'Share vs fair share (running balance)', subtitle: "Dotted line = each person's fair-share limit · red = over their share", child: _FairChart(s)),
         ];
         return PageBody(maxWidth: 1200, children: [
           _DueCard(s),
           _Settlement(s),
           const SizedBox(height: 12),
-          _Totals(s),
+          _PeriodSelector(period: _period, onKind: _setKind, onShift: _shift, canShift: _period.kind != PeriodKind.home || homes.length > 1),
+          const SizedBox(height: 12),
+          _PeriodTotals(p),
           const SizedBox(height: 12),
           if (wide)
             IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -32,16 +80,235 @@ class SummaryScreen extends StatelessWidget {
             ]))
           else ...[charts[0], const SizedBox(height: 12), charts[1]],
           const SizedBox(height: 12),
+          if (p != null && (p['byMonth'] as List).length > 1) ...[
+            _Card(title: 'Month by month', child: _PeriodBars(p)),
+            const SizedBox(height: 12),
+          ],
+          _PeriodByPerson(p),
+          const SizedBox(height: 12),
+          if (p != null && (p['setupByCategory'] as List).isNotEmpty) ...[
+            _Card(title: 'Setup bought in this period, by category', child: _CategoryBars((p['setupByCategory'] as List).cast<Json>())),
+            const SizedBox(height: 12),
+          ],
           _FairTable(s),
           const SizedBox(height: 12),
-          _Card(title: 'Monthly running costs (paid)', child: _MonthlyChart(s)),
-          const SizedBox(height: 12),
-          _PaidByTable(s),
-          const SizedBox(height: 12),
-          _Card(title: 'Setup cost by category', child: _CategoryBars(s)),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              key: const PageStorageKey('all-time'),
+              title: const Text('All-time totals', style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('Everything since you started · grand total ${money(asNum(s['grandTotal']))}'),
+              childrenPadding: EdgeInsets.zero,
+              children: [_Totals(s)],
+            ),
+          ),
         ]);
       },
     );
+  }
+}
+
+/// Month · Quarter · Half-year · Year (financial year) · Home, with ‹ › to move.
+class _PeriodSelector extends StatelessWidget {
+  const _PeriodSelector({required this.period, required this.onKind, required this.onShift, required this.canShift});
+  final Period period;
+  final ValueChanged<PeriodKind> onKind;
+  final ValueChanged<int> onShift;
+  final bool canShift;
+  @override
+  Widget build(BuildContext context) {
+    final kinds = PeriodKind.values.where((k) => k != PeriodKind.home || homes.any((h) => h['start'] != null)).toList();
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<PeriodKind>(
+              showSelectedIcon: false,
+              segments: [for (final k in kinds) ButtonSegment(value: k, label: Text(periodNames[k]!))],
+              selected: {period.kind},
+              onSelectionChanged: (v) => onKind(v.first),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(children: [
+            IconButton(tooltip: 'Previous', onPressed: canShift ? () => onShift(-1) : null, icon: const Icon(Icons.chevron_left)),
+            Expanded(child: Text(period.label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600))),
+            IconButton(tooltip: 'Next', onPressed: canShift ? () => onShift(1) : null, icon: const Icon(Icons.chevron_right)),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+const _periodKeys = ['setup', 'rent', 'bills', 'household', 'helpers'];
+Color _periodColor(String k) => typeColors[k] ?? Colors.grey;
+
+/// Total spent in the period, split by type.
+class _PeriodTotals extends StatelessWidget {
+  const _PeriodTotals(this.p);
+  final Json? p;
+  @override
+  Widget build(BuildContext context) {
+    if (p == null) return const SizedBox.shrink();
+    final rows = (p!['byType'] as List).cast<Json>();
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Spent in this period', style: Theme.of(context).textTheme.bodySmall),
+          Text(money(asNum(p!['total'])), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          for (final r in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                Container(width: 10, height: 10, decoration: BoxDecoration(color: _periodColor(r['key'] as String), shape: BoxShape.circle)),
+                const SizedBox(width: 8),
+                Expanded(child: Text(r['label'] as String)),
+                Text(money(asNum(r['amount'])), style: const TextStyle(fontWeight: FontWeight.w600)),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _PeriodPie extends StatelessWidget {
+  const _PeriodPie(this.p);
+  final Json? p;
+  @override
+  Widget build(BuildContext context) {
+    final rows = ((p?['byType'] as List?) ?? const []).cast<Json>().where((r) => (asNum(r['amount']) ?? 0) > 0).toList();
+    final total = rows.fold<num>(0, (a, r) => a + asNum(r['amount'])!);
+    if (total == 0) return const SizedBox(height: 120, child: Center(child: Text('Nothing spent in this period')));
+    return LayoutBuilder(builder: (context, box) {
+      final narrow = box.maxWidth < 480;
+      final radius = narrow ? math.min(box.maxWidth / 2 - 8, 100.0) : 95.0;
+      final pie = SizedBox(width: radius * 2 + 8, height: radius * 2 + 8, child: PieChart(PieChartData(sectionsSpace: 2, centerSpaceRadius: 0, sections: [
+        for (final r in rows)
+          PieChartSectionData(value: asNum(r['amount'])!.toDouble(), color: _periodColor(r['key'] as String), radius: radius,
+              title: '${(asNum(r['amount'])! / total * 100).round()}%', titleStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
+      ])));
+      final legend = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final r in rows) _Legend(color: _periodColor(r['key'] as String), label: '${r['label']}  ${money(asNum(r['amount']))}'),
+      ]);
+      return narrow ? Column(children: [Center(child: pie), const SizedBox(height: 12), legend])
+          : Row(mainAxisAlignment: MainAxisAlignment.center, children: [pie, const SizedBox(width: 24), Flexible(child: legend)]);
+    });
+  }
+}
+
+/// Stacked bars per month of the period (3 for a quarter, 12 for a year…).
+class _PeriodBars extends StatelessWidget {
+  const _PeriodBars(this.p);
+  final Json p;
+  static const names = {'setup': 'Setup', 'rent': 'Rent', 'bills': 'Bills', 'household': 'Household', 'helpers': 'Helpers'};
+  @override
+  Widget build(BuildContext context) {
+    final months = (p['byMonth'] as List).cast<Json>();
+    final maxY = months.fold<double>(0, (a, m) => math.max(a, asNum(m['total'])!.toDouble()));
+    return Column(children: [
+      SizedBox(
+        height: 220,
+        child: BarChart(BarChartData(
+          maxY: maxY == 0 ? 1000 : maxY * 1.15,
+          minY: 0,
+          gridData: const FlGridData(drawVerticalLine: false),
+          borderData: FlBorderData(show: false),
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(), rightTitles: const AxisTitles(),
+            leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 52, getTitlesWidget: (v, m) => Text(_k(v), style: const TextStyle(fontSize: 10)))),
+            bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, m) =>
+                Text(shortMonth(months[v.toInt()]['month'] as String), style: const TextStyle(fontSize: 10)))),
+          ),
+          barTouchData: BarTouchData(touchTooltipData: BarTouchTooltipData(
+            getTooltipColor: (_) => Colors.black87,
+            getTooltipItem: (g, gi, rod, ri) {
+              final m = months[gi];
+              final lines = [monthLabel(m['month'] as String), for (final k in _periodKeys) if ((asNum(m[k]) ?? 0) > 0) '${names[k]} ${money(asNum(m[k]))}', 'Total ${money(asNum(m['total']))}'];
+              return BarTooltipItem(lines.join('\n'), const TextStyle(color: Colors.white, fontSize: 11));
+            },
+          )),
+          barGroups: [
+            for (var i = 0; i < months.length; i++)
+              () {
+                var y = 0.0;
+                final stack = <BarChartRodStackItem>[];
+                for (final k in _periodKeys) {
+                  final v = asNum(months[i][k])!.toDouble();
+                  if (v > 0) stack.add(BarChartRodStackItem(y, y + v, _periodColor(k)));
+                  y += v;
+                }
+                return BarChartGroupData(x: i, barRods: [BarChartRodData(toY: y, width: months.length <= 6 ? 32 : 16, rodStackItems: stack, color: Colors.transparent, borderRadius: BorderRadius.circular(3))]);
+              }(),
+          ],
+        )),
+      ),
+      const SizedBox(height: 8),
+      Wrap(spacing: 16, children: [for (final k in _periodKeys) _Legend(color: _periodColor(k), label: names[k]!)]),
+    ]);
+  }
+}
+
+/// Who paid what in the period.
+class _PeriodByPerson extends StatelessWidget {
+  const _PeriodByPerson(this.p);
+  final Json? p;
+  @override
+  Widget build(BuildContext context) {
+    final rows = ((p?['byPerson'] as List?) ?? const []).cast<Json>().where((r) => (asNum(r['total']) ?? 0) > 0).toList();
+    if (rows.isEmpty) return const SizedBox.shrink();
+    const heads = ['Setup', 'Rent', 'Bills', 'Household', 'Helpers', 'Total'];
+    const cols = ['setup', 'rent', 'bills', 'household', 'helpers', 'total'];
+    const bold = TextStyle(fontWeight: FontWeight.w700);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Paid in this period, by person', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              columnSpacing: 18, headingRowHeight: 36, dataRowMinHeight: 32, dataRowMaxHeight: 36,
+              columns: [const DataColumn(label: Text('')), for (final h in heads) DataColumn(numeric: true, label: Text(h, style: bold))],
+              rows: [for (final r in rows) DataRow(cells: [DataCell(Text(r['name'] as String)), for (final c in cols) DataCell(Text(money(asNum(r[c])), style: c == 'total' ? bold : null))])],
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _CategoryBars extends StatelessWidget {
+  const _CategoryBars(this.cats);
+  final List<Json> cats;
+  @override
+  Widget build(BuildContext context) {
+    final maxV = asNum(cats.first['cost'])!.toDouble();
+    return Column(children: [
+      for (final c in cats)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            SizedBox(width: 130, child: Text(c['category'] as String, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
+            Expanded(child: LayoutBuilder(builder: (context, box) => Align(alignment: Alignment.centerLeft, child: Container(
+              height: 14, width: math.max(2, box.maxWidth * asNum(c['cost'])!.toDouble() / (maxV == 0 ? 1 : maxV)),
+              decoration: BoxDecoration(color: typeColors['setup'], borderRadius: const BorderRadius.horizontal(right: Radius.circular(4))),
+            )))),
+            SizedBox(width: 90, child: Text(money(asNum(c['cost'])), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12))),
+          ]),
+        ),
+    ]);
   }
 }
 
@@ -95,6 +362,16 @@ class _Settlement extends StatelessWidget {
               child: Text('${over.join(' and ')} ${over.length > 1 ? 'have' : 'has'} gone over their share of the total (excl. refundable deposit)',
                   textAlign: TextAlign.center, style: TextStyle(color: colour)),
             ),
+          const SizedBox(height: 10),
+          Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+            if (transfers.isNotEmpty)
+              FilledButton.icon(onPressed: () => _settleUp(context, transfers.first), icon: const Icon(Icons.handshake_outlined, size: 18), label: const Text('Settle up')),
+            TextButton(onPressed: () => _settleHistory(context), child: const Text('Settle-up history')),
+          ]),
+          if (s['lastSettlement'] != null)
+            Text('Last settled ${dateLabel((s['lastSettlement'] as Json)['date'] as String)}: ${(s['lastSettlement'] as Json)['from_name']} paid '
+                '${(s['lastSettlement'] as Json)['to_name']} ${money(asNum((s['lastSettlement'] as Json)['amount']))}',
+                style: TextStyle(fontSize: 12, color: colour)),
         ]),
       ),
     );
@@ -139,41 +416,6 @@ class _Totals extends StatelessWidget {
             trailing: Text(money(asNum(s['costExclDeposit'])), style: const TextStyle(fontWeight: FontWeight.w700))),
       ]),
     );
-  }
-}
-
-class _SpentPie extends StatelessWidget {
-  const _SpentPie(this.s);
-  final Json s;
-  @override
-  Widget build(BuildContext context) {
-    final rows = (s['expenses'] as List).cast<Json>().where((r) => (asNum(r['paid']) ?? 0) > 0).toList();
-    final total = rows.fold<num>(0, (a, r) => a + asNum(r['paid'])!);
-    if (total == 0) return const SizedBox(height: 120, child: Center(child: Text('Nothing paid yet')));
-    return LayoutBuilder(builder: (context, box) {
-      final narrow = box.maxWidth < 480;
-      final radius = narrow ? math.min(box.maxWidth / 2 - 8, 100.0) : 95.0;
-      final pie = SizedBox(
-        width: radius * 2 + 8,
-        height: radius * 2 + 8,
-        child: PieChart(PieChartData(sectionsSpace: 2, centerSpaceRadius: 0, sections: [
-          for (final r in rows)
-            PieChartSectionData(
-              value: asNum(r['paid'])!.toDouble(),
-              color: typeColors[r['key']],
-              radius: radius,
-              title: '${(asNum(r['paid'])! / total * 100).round()}%',
-              titleStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
-            ),
-        ])),
-      );
-      final legend = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (final r in rows) _Legend(color: typeColors[r['key']]!, label: '${r['label']}  ${money(asNum(r['paid']))}'),
-      ]);
-      return narrow
-          ? Column(children: [Center(child: pie), const SizedBox(height: 12), legend])
-          : Row(mainAxisAlignment: MainAxisAlignment.center, children: [pie, const SizedBox(width: 24), Flexible(child: legend)]);
-    });
   }
 }
 
@@ -335,149 +577,6 @@ Widget _cell(String t, [TextStyle? style, bool left = false]) => Padding(
       ),
     );
 
-class _MonthlyChart extends StatefulWidget {
-  const _MonthlyChart(this.s);
-  final Json s;
-  @override
-  State<_MonthlyChart> createState() => _MonthlyChartState();
-}
-
-class _MonthlyChartState extends State<_MonthlyChart> {
-  static const keys = ['rent', 'bills', 'household', 'helpers'];
-  static const names = {'rent': 'Rent', 'bills': 'Bills', 'household': 'Household', 'helpers': 'Helpers'};
-  int? _start; // index of the first month shown
-  @override
-  Widget build(BuildContext context) {
-    final all = (widget.s['monthly'] as List).cast<Json>();
-    final size = math.min(MediaQuery.of(context).size.width < 700 ? 3 : 6, math.max(all.length, 1));
-    final lastStart = math.max(0, all.length - size);
-    // open on the window that contains this month
-    _start ??= () {
-      final i = all.indexWhere((m) => m['month'] == ym(DateTime.now()));
-      return (i < 0 ? 0 : i - (i % size)).clamp(0, lastStart);
-    }();
-    final start = _start!.clamp(0, lastStart);
-    final months = all.sublist(start, math.min(start + size, all.length));
-    final maxY = all.fold<double>(0, (a, m) => math.max(a, asNum(m['total'])!.toDouble())); // same scale on every page
-    if (all.isEmpty) return const Text('No months in the agreement');
-    return Column(children: [
-      Row(children: [
-        IconButton(onPressed: start > 0 ? () => setState(() => _start = math.max(0, start - size)) : null, icon: const Icon(Icons.chevron_left)),
-        Expanded(child: Text(
-          '${monthLabel(months.first['month'] as String)} – ${monthLabel(months.last['month'] as String)}',
-          textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600))),
-        IconButton(onPressed: start < lastStart ? () => setState(() => _start = math.min(lastStart, start + size)) : null, icon: const Icon(Icons.chevron_right)),
-      ]),
-      SizedBox(
-        height: 240,
-        child: BarChart(BarChartData(
-          maxY: maxY == 0 ? 1000 : maxY * 1.15,
-          minY: 0,
-          gridData: const FlGridData(drawVerticalLine: false),
-          borderData: FlBorderData(show: false),
-          titlesData: FlTitlesData(
-            topTitles: const AxisTitles(), rightTitles: const AxisTitles(),
-            leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 52, getTitlesWidget: (v, m) => Text(_k(v), style: const TextStyle(fontSize: 10)))),
-            bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, getTitlesWidget: (v, m) =>
-                Text(shortMonth(months[v.toInt()]['month'] as String), style: const TextStyle(fontSize: 10)))),
-          ),
-          barTouchData: BarTouchData(touchTooltipData: BarTouchTooltipData(
-            getTooltipColor: (_) => Colors.black87,
-            getTooltipItem: (g, gi, rod, ri) {
-              final m = months[gi];
-              final lines = [monthLabel(m['month'] as String), for (final k in keys) if ((asNum(m[k]) ?? 0) > 0) '${names[k]} ${money(asNum(m[k]))}', 'Total ${money(asNum(m['total']))}'];
-              return BarTooltipItem(lines.join('\n'), const TextStyle(color: Colors.white, fontSize: 11));
-            },
-          )),
-          barGroups: [
-            for (var i = 0; i < months.length; i++)
-              () {
-                var y = 0.0;
-                final stack = <BarChartRodStackItem>[];
-                for (final k in keys) {
-                  final v = asNum(months[i][k])!.toDouble();
-                  if (v > 0) stack.add(BarChartRodStackItem(y, y + v, typeColors[k]!));
-                  y += v;
-                }
-                return BarChartGroupData(x: i, barRods: [BarChartRodData(toY: y, width: size <= 3 ? 40 : 24, rodStackItems: stack, color: Colors.transparent, borderRadius: BorderRadius.circular(3))]);
-              }(),
-          ],
-        )),
-      ),
-      const SizedBox(height: 8),
-      Wrap(spacing: 16, children: [for (final k in keys) _Legend(color: typeColors[k]!, label: names[k]!)]),
-    ]);
-  }
-}
-
-class _PaidByTable extends StatelessWidget {
-  const _PaidByTable(this.s);
-  final Json s;
-  @override
-  Widget build(BuildContext context) {
-    final rows = (s['paidBy'] as List).cast<Json>();
-    const cols = ['setup', 'rental', 'bills', 'household', 'helpers', 'total'];
-    const heads = ['Setup', 'Rental', 'Bills', 'Household', 'Helpers', 'Total'];
-    final bold = const TextStyle(fontWeight: FontWeight.w700);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Paid so far, by person', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              columnSpacing: 18,
-              headingRowHeight: 36,
-              dataRowMinHeight: 32,
-              dataRowMaxHeight: 36,
-              columns: [const DataColumn(label: Text('')), for (final h in heads) DataColumn(numeric: true, label: Text(h, style: bold))],
-              rows: [
-                for (final r in rows)
-                  DataRow(cells: [DataCell(Text(r['name'] as String)), for (final c in cols) DataCell(Text(money(asNum(r[c])), style: c == 'total' ? bold : null))]),
-              ],
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-class _CategoryBars extends StatelessWidget {
-  const _CategoryBars(this.s);
-  final Json s;
-  @override
-  Widget build(BuildContext context) {
-    final cats = (s['setupByCategory'] as List).cast<Json>();
-    if (cats.isEmpty) return const Text('No priced setup items yet');
-    final maxV = asNum(cats.first['cost'])!.toDouble();
-    return Column(children: [
-      for (final c in cats)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(children: [
-            SizedBox(width: 130, child: Text(c['category'] as String, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis)),
-            Expanded(
-              child: LayoutBuilder(builder: (context, box) => Align(
-                alignment: Alignment.centerLeft,
-                child: Container(
-                  height: 14,
-                  width: math.max(2, box.maxWidth * asNum(c['cost'])!.toDouble() / maxV),
-                  decoration: BoxDecoration(color: typeColors['setup'], borderRadius: const BorderRadius.horizontal(right: Radius.circular(4))),
-                ),
-              )),
-            ),
-            SizedBox(width: 90, child: Text(money(asNum(c['cost'])), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12))),
-          ]),
-        ),
-    ]);
-  }
-}
-
-/// Unpaid rent / helper pay for this month, with due dates (reminders go out daily until paid).
 class _DueCard extends StatelessWidget {
   const _DueCard(this.s);
   final Json s;
@@ -510,3 +609,71 @@ class _DueCard extends StatelessWidget {
     );
   }
 }
+
+
+/// Record one person paying another back; the running balance starts fresh from there.
+Future<void> _settleUp(BuildContext context, Json t) async {
+  String from = t['from'] as String, to = t['to'] as String;
+  final amount = TextEditingController(text: '${asNum(t['amount'])?.round() ?? ''}');
+  final note = TextEditingController();
+  DateTime date = DateTime.now();
+  final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+    title: const Text('Settle up'),
+    content: SizedBox(width: 360, child: Column(mainAxisSize: MainAxisSize.min, children: [
+      DropdownButtonFormField<String>(initialValue: from, decoration: const InputDecoration(labelText: 'Who paid back'),
+          items: [for (final n in people) DropdownMenuItem(value: n, child: Text(n))], onChanged: (v) => set(() => from = v!)),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(initialValue: to, decoration: const InputDecoration(labelText: 'To'),
+          items: [for (final n in people) DropdownMenuItem(value: n, child: Text(n))], onChanged: (v) => set(() => to = v!)),
+      const SizedBox(height: 12),
+      TextField(controller: amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount', prefixText: '₹ ')),
+      const SizedBox(height: 12),
+      InkWell(
+        onTap: () async {
+          final d = await showDatePicker(context: c, initialDate: date, firstDate: DateTime(2020), lastDate: DateTime.now());
+          if (d != null) set(() => date = d);
+        },
+        child: InputDecorator(decoration: const InputDecoration(labelText: 'Date', suffixIcon: Icon(Icons.calendar_today, size: 18)), child: Text(dateLabel(ymd(date)))),
+      ),
+      const SizedBox(height: 12),
+      TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (e.g. UPI, cash)')),
+    ])),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+      FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+    ],
+  )));
+  if (ok != true || !context.mounted) return;
+  try {
+    await api.post('/api/settlements', {'from_name': from, 'to_name': to, 'amount': num.tryParse(amount.text.replaceAll(',', '')), 'date': ymd(date), 'notes': note.text});
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Settle-up saved')));
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+  }
+}
+
+Future<void> _settleHistory(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 640),
+      builder: (c) => SizedBox(
+        height: MediaQuery.of(c).size.height * 0.6,
+        child: Live<List<Json>>(
+          load: () async => (await api.get('/api/settlements') as List).cast<Json>(),
+          builder: (c, rows) => ListView(children: [
+            const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('Settle-ups', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+            if (rows.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No settle-ups yet')),
+            for (final r in rows)
+              ListTile(
+                leading: const Icon(Icons.handshake_outlined),
+                title: Text('${r['from_name']} paid ${r['to_name']} ${money(asNum(r['amount']))}'),
+                subtitle: Text([dateLabel(r['date'] as String), if (r['notes'] != null) r['notes'] as String].join(' · ')),
+                trailing: IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () async {
+                  try { await api.delete('/api/settlements/${r['id']}'); } catch (e) { if (c.mounted) showError(c, e); }
+                }),
+              ),
+          ]),
+        ),
+      ),
+    );

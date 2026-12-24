@@ -6,7 +6,7 @@
 // - The fair split leaves out the refundable deposit and compares each person's
 //   "paid + to pay" with their income share of the total.
 
-import { agreementOf, dueFor, loadTerms, monthsOrRecent, todayIST } from "./schedule";
+import { agreementOf, dueFor, loadTerms, monthsBetween, monthsOrRecent, todayIST } from "./schedule";
 
 const PAID = `('PAID','PARTIALLY PAID')`;
 
@@ -23,7 +23,7 @@ function byMonth(rows: Row[]): Record<string, number> {
   for (const r of rows) if (r.m) out[String(r.m)] = num(r.v);
   return out;
 }
-export async function buildSummary(db: D1Database, fam: number) {
+export async function buildSummary(db: D1Database, fam: number, range: { from: string; to: string } | null = null) {
   // Every query is limited to this family (bound as ?1).
   const q = (sql: string) => db.prepare(sql).bind(fam);
   const res = await db.batch([
@@ -57,6 +57,10 @@ export async function buildSummary(db: D1Database, fam: number) {
     /*17 */ q(`SELECT month m, SUM(amount) v FROM household_expenses WHERE family_id = ?1 GROUP BY month`),
     /*18 */ q(`SELECT month m, SUM(amount_paid) v FROM helper_payments WHERE family_id = ?1 GROUP BY month`),
     /*19 */ q(`SELECT COALESCE(category,'Other') category, SUM(cost) cost FROM setup_items WHERE family_id = ?1 AND cost > 0 GROUP BY 1 ORDER BY 2 DESC`),
+    // settle-ups: paying someone back moves the running balance
+    /*20 */ q(`SELECT from_name, to_name, SUM(amount) v FROM settlements WHERE family_id = ?1 GROUP BY from_name, to_name`),
+    /*21 */ q(`SELECT from_name, to_name, amount, date FROM settlements WHERE family_id = ?1 ORDER BY date DESC, id DESC LIMIT 1`),
+    /*22 */ q(`SELECT value FROM app_config WHERE key = 'year_start_month' AND ?1 IS NOT NULL`),
   ]);
   const rows = (i: number) => (res[i].results ?? []) as Row[];
   const one = (i: number) => rows(i)[0] ?? {};
@@ -84,8 +88,14 @@ export async function buildSummary(db: D1Database, fam: number) {
 
   const committedMaps = [byWho(rows(12)), byWho(rows(13)), paidMaps.bills, paidMaps.household, byWho(rows(14))];
   const base = grand.total - deposit;
+  // A settle-up counts as the payer having paid more and the receiver having paid less.
+  const settled: Record<string, number> = {};
+  for (const r of rows(20)) {
+    settled[String(r.from_name)] = (settled[String(r.from_name)] ?? 0) + num(r.v);
+    settled[String(r.to_name)] = (settled[String(r.to_name)] ?? 0) - num(r.v);
+  }
   const split = people.map((p) => {
-    const committed = committedMaps.reduce((a, m) => a + (m[p.name] ?? 0), 0);
+    const committed = committedMaps.reduce((a, m) => a + (m[p.name] ?? 0), 0) + (settled[p.name] ?? 0);
     const fair = Math.round(base * p.share);
     return { name: p.name, share: p.share, fairShare: fair, committed, over: committed - fair };
   });
@@ -136,5 +146,61 @@ export async function buildSummary(db: D1Database, fam: number) {
     fairSplit: { base, people: split, unassigned, settlement },
     monthly: months,
     setupByCategory: rows(19).map((r) => ({ category: String(r.category), cost: num(r.cost) })),
+    lastSettlement: rows(21)[0] ?? null,
+    yearStartMonth: Number(one(22).value ?? 4) || 4,
+    period: range ? await periodSummary(db, fam, range, people.map((p) => p.name)) : null,
+  };
+}
+
+/**
+ * What was actually spent between two dates (inclusive): by type, by person, by month, and setup by
+ * category. Setup counts on its purchase date, rent / helper pay on the day paid (else its month),
+ * bills and household on their date (else their month).
+ */
+async function periodSummary(db: D1Database, fam: number, range: { from: string; to: string }, people: string[]) {
+  const { from, to } = range;
+  const fromM = from.slice(0, 7), toM = to.slice(0, 7);
+  const q = (sql: string) => db.prepare(sql).bind(fam, from, to, fromM, toM);
+  // ?1 family, ?2/?3 date range, ?4/?5 month range
+  const setupD = "purchase_date", rentD = "COALESCE(paid_on, from_date)";
+  const billD = "COALESCE(paid_on, month || '-01')", houseD = "COALESCE(date, month || '-01')", helpD = "COALESCE(paid_on, month || '-01')";
+  const res = await db.batch([
+    /*0*/ q(`SELECT substr(${setupD},1,7) m, bought_by who, COALESCE(category,'Other') cat, SUM(cost) v FROM setup_items
+             WHERE family_id = ?1 AND status IN ('ORDERED','RECEIVED') AND ${setupD} BETWEEN ?2 AND ?3 AND ?4 IS NOT NULL AND ?5 IS NOT NULL GROUP BY 1, 2, 3`),
+    /*1*/ q(`SELECT substr(${rentD},1,7) m, paid_by who, type, SUM(amount_paid) v FROM rental_payments
+             WHERE family_id = ?1 AND amount_paid > 0 AND ${rentD} BETWEEN ?2 AND ?3 AND ?4 IS NOT NULL AND ?5 IS NOT NULL GROUP BY 1, 2, 3`),
+    /*2*/ q(`SELECT substr(${billD},1,7) m, paid_by who, SUM(amount) v FROM bills
+             WHERE family_id = ?1 AND ${billD} BETWEEN ?2 AND ?3 AND ?4 IS NOT NULL AND ?5 IS NOT NULL GROUP BY 1, 2`),
+    /*3*/ q(`SELECT substr(${houseD},1,7) m, paid_by who, SUM(amount) v FROM household_expenses
+             WHERE family_id = ?1 AND amount > 0 AND ${houseD} BETWEEN ?2 AND ?3 AND ?4 IS NOT NULL AND ?5 IS NOT NULL GROUP BY 1, 2`),
+    /*4*/ q(`SELECT substr(${helpD},1,7) m, paid_by who, SUM(amount_paid) v FROM helper_payments
+             WHERE family_id = ?1 AND amount_paid > 0 AND ${helpD} BETWEEN ?2 AND ?3 AND ?4 IS NOT NULL AND ?5 IS NOT NULL GROUP BY 1, 2`),
+  ]);
+  const rows = (i: number) => (res[i].results ?? []) as Row[];
+  const keys = ["setup", "rent", "bills", "household", "helpers"] as const;
+  const labels = { setup: "One-time setup", rent: "Rent & deposit", bills: "Bills & utilities", household: "Household", helpers: "Helpers" };
+  const totals: Record<string, number> = Object.fromEntries(keys.map((k) => [k, 0]));
+  const byPerson: Record<string, Record<string, number>> = {};
+  const months = monthsBetween(from, to);
+  const byMonth: Record<string, Record<string, number>> = Object.fromEntries(months.map((m) => [m, Object.fromEntries(keys.map((k) => [k, 0]))]));
+  const setupCats: Record<string, number> = {};
+  keys.forEach((k, i) => {
+    for (const r of rows(i)) {
+      const v = num(r.v);
+      totals[k] += v;
+      const who = r.who ? String(r.who) : "Not assigned";
+      (byPerson[who] ??= Object.fromEntries(keys.map((x) => [x, 0])))[k] += v;
+      if (byMonth[String(r.m)]) byMonth[String(r.m)][k] += v;
+      if (k === "setup") setupCats[String(r.cat)] = (setupCats[String(r.cat)] ?? 0) + v;
+    }
+  });
+  const order = [...people, ...Object.keys(byPerson).filter((n) => !people.includes(n))];
+  return {
+    from, to,
+    total: keys.reduce((a, k) => a + totals[k], 0),
+    byType: keys.map((k) => ({ key: k, label: labels[k], amount: totals[k] })),
+    byPerson: order.filter((n) => byPerson[n]).map((n) => ({ name: n, ...byPerson[n], total: keys.reduce((a, k) => a + byPerson[n][k], 0) })),
+    byMonth: months.map((m) => ({ month: m, ...byMonth[m], total: keys.reduce((a, k) => a + byMonth[m][k], 0) })),
+    setupByCategory: Object.entries(setupCats).sort((a, b) => b[1] - a[1]).map(([category, cost]) => ({ category, cost })),
   };
 }

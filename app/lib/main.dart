@@ -7,6 +7,7 @@ import 'api.dart';
 import 'auth_screens.dart';
 import 'edit_sheet.dart' show setFamilyLists, setFamilyMembers;
 import 'format.dart';
+import 'homes.dart' show setHomes;
 import 'page_memory.dart';
 import 'push.dart';
 import 'screens/activity.dart';
@@ -97,7 +98,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       if (api.family == null) await api.refreshSession(); // sessions saved by older versions
       if (api.family != null) {
         final r = await Future.wait([api.get('/api/agreement'), api.get('/api/family/members'), api.get('/api/lists')]);
-        setAgreementMonths((((r[0] as Json)['months'] as List?) ?? const []).cast<String>());
+        final ag = r[0] as Json;
+        setAgreementMonths(((ag['months'] as List?) ?? const []).cast<String>());
+        setHomes(((ag['homes'] as List?) ?? const []).cast<Json>(), ag['currentHomeId'] as int?);
         setFamilyMembers([for (final m in (r[1] as List).cast<Json>()) m['name'] as String]);
         setFamilyLists({for (final e in (r[2] as Json).entries) e.key: (e.value as List).cast<String>()});
       }

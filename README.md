@@ -53,6 +53,17 @@ Firebase / Turnstile ids live in `app/config/prod.json`, which is gitignored; CI
   income share of the total; anyone over their share is owed by those under it ("You are all settled
   up" otherwise). A maintenance cut from the deposit goes in as a one-time rental row.
 
+### Homes, periods and settling up
+
+- Each rented place is a **home** (rental cycle): nickname, address, landlord (tap to call) and a
+  Google Maps pin. Its rent periods, payments, deposit and setup purchases belong to it. The app
+  opens on the current home; previous homes are one tap away, so years of history never crowd the screen.
+- The **Summary** shows one period at a time – Month, Quarter, Half-year, Year or a whole Home – with
+  ‹ › to move. Quarters, halves and years follow the financial year (start month in `app_config`,
+  April by default).
+- "Who owes whom" is one **running balance**; **Settle up** records a repayment and the balance
+  starts fresh from there.
+
 ### Rent and reminders
 
 - The rent agreement is a list of **rent periods** (dates, monthly rent, pay-by day). Extending the
