@@ -51,6 +51,9 @@ it holds personal data).
 
 ## Deploy
 
+Step-by-step guide (account, database, secrets, logins, data import, backups, troubleshooting):
+**[docs/CLOUDFLARE_SETUP.md](docs/CLOUDFLARE_SETUP.md)**. Short version:
+
 ```sh
 cd api
 npx wrangler login
