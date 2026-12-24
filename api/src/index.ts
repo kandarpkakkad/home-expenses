@@ -3,7 +3,7 @@ import { BadRequest, cleanBody, RESOURCES } from "./resources";
 import { buildFamilySummary, buildSummary } from "./summary";
 import { describe } from "./activity";
 import { notifyFamily, notifyOthers } from "./push";
-import { agreementOf, dueFor, loadTerms, monthsBetween, monthsOrRecent, rentalsWithCycles, runReminders, syncHelperSchedule, syncRentSchedule, todayIST, type Term } from "./schedule";
+import { agreementOf, dueFor, loadTerms, monthsBetween, monthsOrRecent, rentalsWithCycles, runReminders, syncHelperSchedule, syncHomeAddress, syncRentSchedule, todayIST, type Term } from "./schedule";
 import { accountRoutes, currentFamily, HttpError, publicRoutes, type FamilyEnv, type FamilyRef } from "./family";
 import { adminRoutes } from "./admin";
 
@@ -93,6 +93,8 @@ async function record(req: Request, env: Env, ctx: ExecutionContext, claims: Tok
       await syncRentSchedule(env.DB, fam, home);
       await syncHelperSchedule(env.DB, fam, home);
     }
+    // the current rental's address is the home's address (and the rental that's current can change with its dates)
+    if (resource === "rentals" || resource === "rent_terms") await syncHomeAddress(env.DB, home, "rental");
   }
   const summary = describe(claims.name, action, resource, before, after);
   if (!summary) return;
@@ -272,6 +274,8 @@ async function handleApi(req: Request, env: Env, ctx: ExecutionContext, path: st
       if (path[0] === "rent_terms") await checkTerm(env.DB, home!, data, null);
       if (path[0] === "setup_items" && data.purchase_date == null && (data.status === "ORDERED" || data.status === "RECEIVED")) data.purchase_date = todayIST();
       if (path[0] === "settlements" && data.from_name === data.to_name) throw new BadRequest("Pick two different people");
+      // a rented place is shown as the home's address; the stored nickname is just a fallback label
+      if (path[0] === "rentals" && !data.nickname) data.nickname = String(data.address_line ?? data.area ?? "Rented place");
       const cols = Object.keys(data);
       const row = await env.DB.prepare(`INSERT INTO ${res.table} (family_id, home_id, ${cols.join(",")}) VALUES (?, ?, ${cols.map(() => "?").join(",")}) RETURNING *`)
         .bind(fam, home, ...cols.map((c) => data[c])).first<Row>();

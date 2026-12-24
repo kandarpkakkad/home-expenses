@@ -3,6 +3,7 @@
 // family, carried in the token as `fam`.
 
 import { hashPassword, randomCode, randomToken, sha256Hex, signToken, verifyPassword, type TokenClaims } from "./auth";
+import { rentalsWithCycles, syncHomeAddress } from "./schedule";
 import { BadRequest } from "./resources";
 
 export interface FamilyEnv {
@@ -450,7 +451,14 @@ export async function accountRoutes(req: Request, env: FamilyEnv, path: string[]
     if (method === "GET" && id === null) {
       const { results } = await db.prepare(`SELECT h.*, (SELECT COUNT(*) FROM memberships m WHERE m.home_id = h.id) AS members,
           (SELECT group_concat(u.display_name, ', ') FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.home_id = h.id) AS memberNames
-          FROM homes h WHERE h.family_id = ? ORDER BY h.id`).bind(f.id).all();
+          FROM homes h WHERE h.family_id = ? ORDER BY h.id`).bind(f.id).all<Json>();
+      // a rented home's address, landlord and pin come from its current rental (same rule as the Rent tab)
+      for (const h of results) {
+        if (h.ownership === "owned") continue;
+        const { rentals, currentRentalId } = await rentalsWithCycles(db, Number(h.id));
+        const r = rentals.find((x) => x.id === currentRentalId);
+        h.rental = r ? { landlord_name: r.landlord_name, landlord_phone: r.landlord_phone } : null;
+      }
       return Response.json(results);
     }
     const clean = (b: Json, creating: boolean) => {
@@ -483,6 +491,7 @@ export async function accountRoutes(req: Request, env: FamilyEnv, path: string[]
       if (!cols.length) throw new BadRequest("Nothing to update");
       const row = await db.prepare(`UPDATE homes SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ? RETURNING *`)
         .bind(...cols.map((c) => data[c]), id).first();
+      await syncHomeAddress(db, Number(id), "home"); // a rented home's current rental shows the same address
       return Response.json(row);
     }
     if (method === "DELETE") {

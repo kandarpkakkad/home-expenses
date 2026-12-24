@@ -315,13 +315,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final inHome = members.where((m) => m['homeId'] == h['id']).toList();
               final mine = h['id'] == myHome;
               final canChange = owner || mine;
+              // one address + map pin per home; a rented home's landlord comes from its rental details
+              final rented = h['ownership'] != 'owned';
+              final Json place = rented ? ((h['rental'] as Json?) ?? const {}) : const {};
               final address = placeAddress(h);
+              final landlord = rented ? [place['landlord_name'], place['landlord_phone']].where((x) => x != null && '$x'.trim().isNotEmpty).join(' · ') : '';
+              final mapUrl = h['map_url'] as String?;
               final shareSum = inHome.fold<num>(0, (a, m) => a + (asNum(m['share']) ?? 0));
               return Card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 ListTile(
                   leading: Icon(h['ownership'] == 'owned' ? Icons.house_outlined : Icons.apartment_outlined),
                   title: Text('${h['name']}${mine ? ' (your home)' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text([h['ownership'] == 'owned' ? 'Owned – no rent' : 'Rented – rent on the Rent tab', if (address.isNotEmpty) address].join(' · ')),
+                  subtitle: Text([
+                    rented ? 'Rented' : 'Owned',
+                    if (address.isNotEmpty) address else 'no address yet',
+                    if (rented) landlord.isNotEmpty ? 'Landlord: $landlord' : 'no landlord details yet',
+                  ].join(' · ')),
                   trailing: canChange ? PopupMenuButton<String>(
                     onSelected: (a) async {
                       switch (a) {
@@ -337,8 +346,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       }
                     },
                     itemBuilder: (_) => [
-                      const PopupMenuItem(value: 'edit', child: Text('Edit home (name, rented / owned, address)')),
-                      if (h['ownership'] == 'owned') const PopupMenuItem(value: 'pin', child: Text('Pin my location for this home')),
+                      const PopupMenuItem(value: 'edit', child: Text('Edit home (name, address, map pin)')),
+                      const PopupMenuItem(value: 'pin', child: Text('Set map pin to my location')),
                       const PopupMenuItem(value: 'view', child: Text('Open this home')),
                       if (owner) const PopupMenuItem(value: 'invite', child: Text('Invite someone to this home')),
                       if (owner && inHome.isEmpty) const PopupMenuItem(value: 'delete', child: Text('Delete (empty home)')),
@@ -348,11 +357,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     if (context.mounted) Navigator.of(context).pop();
                   }),
                 ),
-                if (h['ownership'] == 'owned' && h['map_url'] != null)
-                  Align(alignment: Alignment.centerLeft, child: Padding(
+                if (mapUrl != null || (rented && place['landlord_phone'] != null))
+                  Padding(
                     padding: const EdgeInsets.only(left: 56),
-                    child: TextButton.icon(onPressed: () => openLink(context, h['map_url'] as String), icon: const Icon(Icons.map_outlined, size: 18), label: const Text('Open in Maps')),
-                  )),
+                    child: Wrap(spacing: 4, children: [
+                      if (mapUrl != null)
+                        TextButton.icon(onPressed: () => openLink(context, mapUrl), icon: const Icon(Icons.map_outlined, size: 18), label: const Text('Open in Maps')),
+                      if (rented && place['landlord_phone'] != null)
+                        TextButton.icon(onPressed: () => callNumber(context, place['landlord_phone'] as String), icon: const Icon(Icons.call_outlined, size: 18), label: const Text('Call landlord')),
+                    ]),
+                  ),
                 for (final m in inHome) memberTile(m),
                 if (inHome.isEmpty) const ListTile(dense: true, title: Text('No one lives here yet'), leading: Icon(Icons.person_off_outlined)),
                 if (inHome.isNotEmpty)

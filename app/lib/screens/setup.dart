@@ -76,12 +76,12 @@ class _SetupScreenState extends State<SetupScreen> {
               child: DropdownButtonFormField<String>(
                 initialValue: _home,
                 isDense: true,
-                decoration: const InputDecoration(labelText: 'Rented place', prefixIcon: Icon(Icons.place_outlined)),
+                decoration: const InputDecoration(labelText: 'Address', prefixIcon: Icon(Icons.place_outlined)),
                 items: [
-                  DropdownMenuItem(value: 'current', child: Text('Current place${rentalById(currentRentalId) != null ? ' – ${rentalById(currentRentalId)!['nickname']}' : ''}')),
-                  for (final h in rentals.where((h) => h['id'] != currentRentalId)) DropdownMenuItem(value: '${h['id']}', child: Text('${h['nickname']}')),
-                  const DropdownMenuItem(value: 'all', child: Text('All places')),
-                  const DropdownMenuItem(value: 'none', child: Text('Not tied to a place')),
+                  DropdownMenuItem(value: 'current', child: Text(rentalById(currentRentalId) != null ? 'Current address – ${placeName(rentalById(currentRentalId)!)}' : 'Current address', overflow: TextOverflow.ellipsis)),
+                  for (final h in rentals.where((h) => h['id'] != currentRentalId)) DropdownMenuItem(value: '${h['id']}', child: Text(placeName(h), overflow: TextOverflow.ellipsis)),
+                  const DropdownMenuItem(value: 'all', child: Text('All addresses')),
+                  const DropdownMenuItem(value: 'none', child: Text('Not tied to an address')),
                 ],
                 onChanged: (v) => setState(() => _home = v ?? 'current'),
               ),

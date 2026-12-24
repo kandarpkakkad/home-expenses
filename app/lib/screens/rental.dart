@@ -51,13 +51,13 @@ class _RentalScreenState extends State<RentalScreen> {
 
   Future<void> _newHome() async {
     final before = rentals.map((h) => h['id']).toSet();
-    final saved = await editRecord(context, resource: 'rentals', title: 'rented place', fields: placeFields);
+    final saved = await editRecord(context, resource: 'rentals', title: 'new address', fields: placeFields);
     if (!saved) return;
     await Future<void>.delayed(const Duration(milliseconds: 600)); // the shell reloads the rentals list
     final added = rentals.where((h) => !before.contains(h['id'])).firstOrNull;
     if (added != null && mounted) {
       setState(() => _homeId = added['id'] as int);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Home added – now add its rent period')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Address added – now add its rent agreement')));
     }
   }
 
@@ -74,10 +74,10 @@ class _RentalScreenState extends State<RentalScreen> {
           ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.home_outlined, size: 48),
               const SizedBox(height: 8),
-              const Text('No rented place yet', style: TextStyle(fontSize: 18)),
-              const Text('Add the place you rent to track rent, deposit, landlord and reminders.', textAlign: TextAlign.center),
+              const Text('No rental details yet', style: TextStyle(fontSize: 18)),
+              const Text('Add the address and landlord of the home you rent, then its rent agreement – for rent, deposit and reminders.', textAlign: TextAlign.center),
               const SizedBox(height: 16),
-              FilledButton.icon(onPressed: _newHome, icon: const Icon(Icons.add_home_outlined), label: const Text('Add the rented place')),
+              FilledButton.icon(onPressed: _newHome, icon: const Icon(Icons.add_home_outlined), label: const Text('Add rental details')),
             ])))
           : Live<(List<Json>, List<Json>)>(
               key: ValueKey(home['id']),
@@ -88,14 +88,14 @@ class _RentalScreenState extends State<RentalScreen> {
                 final paid = rows.fold<num>(0, (a, r) => a + (asNum(r['amount_paid']) ?? 0));
                 final others = rentals.where((h) => h['id'] != home['id']).toList();
                 return PageBody(children: [
-                  _HomeCard(home: home, isCurrent: home['id'] == currentRentalId),
+                  _HomeCard(home: home, isCurrent: home['id'] == currentRentalId, hasHistory: rentals.length > 1),
                   _AgreementCard(home: home, terms: terms),
                   Card(
                     margin: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Wrap(spacing: 24, runSpacing: 8, children: [
-                        _stat(context, 'Total for this place', money(total)),
+                        _stat(context, 'Total for this rental', money(total)),
                         _stat(context, 'Paid so far', money(paid)),
                         _stat(context, 'Still to pay', money(total - paid)),
                       ]),
@@ -137,19 +137,19 @@ class _RentalScreenState extends State<RentalScreen> {
                         ExpansionTile(
                           key: const PageStorageKey('other-homes'),
                           leading: const Icon(Icons.history),
-                          title: Text(home['id'] == currentRentalId ? 'Previous places (${others.length})' : 'Other places (${others.length})'),
+                          title: Text(home['id'] == currentRentalId ? 'Previous addresses (${others.length})' : 'Other addresses (${others.length})'),
                           children: [
                             for (final h in others)
                               ListTile(
                                 leading: Icon(h['id'] == currentRentalId ? Icons.home : Icons.home_outlined),
-                                title: Text('${h['nickname']}${h['id'] == currentRentalId ? ' (current)' : ''}'),
-                                subtitle: Text([rentalCycle(h), placeAddress(h)].where((x) => x.isNotEmpty).join(' · ')),
+                                title: Text('${placeName(h)}${h['id'] == currentRentalId ? ' (current)' : ''}'),
+                                subtitle: Text(rentalCycle(h)),
                                 onTap: () => setState(() => _homeId = h['id'] as int),
                               ),
                           ],
                         ),
-                      ListTile(leading: const Icon(Icons.add_home_outlined), title: const Text('Moving? Add the new place'),
-                          subtitle: const Text('Starts a new rental cycle; this place stays under "Previous places"'), onTap: _newHome),
+                      if (api.canEdit) ListTile(leading: const Icon(Icons.add_home_outlined), title: const Text('Moving? Add the new address'),
+                          subtitle: const Text('Starts a new rental agreement; this address stays under "Previous addresses"'), onTap: _newHome),
                     ]),
                   ),
                 ]);
@@ -159,43 +159,61 @@ class _RentalScreenState extends State<RentalScreen> {
   }
 }
 
+/// The home's details on the Rent tab: its name, address, landlord and map pin. After a move the old
+/// address shows here (marked "Previous address") when picked from the list below.
 class _HomeCard extends StatelessWidget {
-  const _HomeCard({required this.home, required this.isCurrent});
-  final Json home;
+  const _HomeCard({required this.home, required this.isCurrent, required this.hasHistory});
+  final Json home; // the rented place (address / landlord / pin)
   final bool isCurrent;
+  final bool hasHistory;
 
   @override
   Widget build(BuildContext context) {
     final address = placeAddress(home);
-    final phone = home['landlord_phone'] as String?;
+    final landlord = (home['landlord_name'] as String?)?.trim();
+    final phone = (home['landlord_phone'] as String?)?.trim();
     final map = home['map_url'] as String?;
+    final edit = api.canEdit ? () => editRecord(context, resource: 'rentals', title: 'home details', fields: placeFields, record: home) : null;
+    final muted = Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    Widget line(IconData icon, Widget child) => Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            const SizedBox(width: 12),
+            Expanded(child: child),
+          ]),
+        );
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Icon(isCurrent ? Icons.home : Icons.home_outlined, color: Theme.of(context).colorScheme.primary),
+            Icon(Icons.home, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 8),
-            Expanded(child: Text('${home['nickname']}', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600))),
-            Chip(label: Text(isCurrent ? 'Current place' : 'Previous place'), visualDensity: VisualDensity.compact),
-            IconButton(tooltip: 'Edit place', icon: const Icon(Icons.edit_outlined),
-                onPressed: () => editRecord(context, resource: 'rentals', title: 'rented place', fields: placeFields, record: home)),
+            Expanded(child: Text('${api.viewedHome?['name'] ?? 'Home'}', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600))),
+            Chip(label: Text(hasHistory ? (isCurrent ? 'Current address' : 'Previous address') : 'Rented'), visualDensity: VisualDensity.compact),
+            if (edit != null) IconButton(tooltip: 'Edit home details', icon: const Icon(Icons.edit_outlined), onPressed: edit),
           ]),
-          if (address.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 32, top: 2), child: Text(address)),
-          Padding(padding: const EdgeInsets.only(left: 32, top: 2), child: Text(rentalCycle(home), style: Theme.of(context).textTheme.bodySmall)),
-          const SizedBox(height: 6),
-          Wrap(spacing: 4, runSpacing: 4, children: [
-            if (home['landlord_name'] != null || phone != null)
-              TextButton.icon(
-                onPressed: phone == null ? null : () => callNumber(context, phone),
-                icon: const Icon(Icons.call_outlined, size: 18),
-                label: Text('${home['landlord_name'] ?? 'Landlord'}${phone != null ? ' · $phone' : ''}'),
-              ),
+          line(Icons.place_outlined, address.isNotEmpty
+              ? Text(address)
+              : InkWell(onTap: edit, child: Text('Add the address', style: muted?.copyWith(decoration: edit != null ? TextDecoration.underline : null)))),
+          line(Icons.person_outline, landlord != null && landlord.isNotEmpty || phone != null && phone.isNotEmpty
+              ? Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+                  Text('Landlord: ${landlord?.isNotEmpty == true ? landlord : '–'}'),
+                  if (phone != null && phone.isNotEmpty)
+                    ActionChip(avatar: const Icon(Icons.call_outlined, size: 18), label: Text(phone), visualDensity: VisualDensity.compact,
+                        onPressed: () => callNumber(context, phone)),
+                ])
+              : InkWell(onTap: edit, child: Text('Add landlord name and phone', style: muted?.copyWith(decoration: edit != null ? TextDecoration.underline : null)))),
+          line(Icons.event_outlined, Text('Rented ${rentalCycle(home)}', style: muted)),
+          const SizedBox(height: 4),
+          Wrap(spacing: 4, runSpacing: 0, children: [
             if (map != null)
               TextButton.icon(onPressed: () => openLink(context, map), icon: const Icon(Icons.map_outlined, size: 18), label: const Text('Open in Maps')),
-            TextButton.icon(onPressed: () => pinMyLocation(context, home), icon: const Icon(Icons.my_location, size: 18),
-                label: Text(map == null ? 'Pin my location' : 'Re-pin here')),
+            if (api.canEdit && isCurrent)
+              TextButton.icon(onPressed: () => pinMyLocation(context, home), icon: const Icon(Icons.my_location, size: 18),
+                  label: Text(map == null ? 'Set map pin to my location' : 'Move pin to my location')),
           ]),
         ]),
       ),

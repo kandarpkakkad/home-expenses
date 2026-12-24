@@ -235,3 +235,20 @@ export async function runReminders(db: D1Database, fcm: string | undefined, now 
   }
   return out;
 }
+
+const ADDRESS = ["address_line", "area", "city", "pincode", "map_url"] as const;
+/**
+ * One address per home: a rented home's address + map pin are kept equal on the home and its current
+ * rental. `from` is the side that was just edited. (A future rental – after a move – takes over once
+ * its rent period starts and it becomes current.)
+ */
+export async function syncHomeAddress(db: D1Database, home: number, from: "rental" | "home") {
+  const h = await db.prepare(`SELECT * FROM homes WHERE id = ?`).bind(home).first<Row>();
+  if (!h || h.ownership === "owned") return;
+  const { rentals, currentRentalId } = await rentalsWithCycles(db, home);
+  const r = rentals.find((x) => x.id === currentRentalId);
+  if (!r) return;
+  const src = from === "rental" ? r : h;
+  const sql = `UPDATE ${from === "rental" ? "homes" : "rentals"} SET ${ADDRESS.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`;
+  await db.prepare(sql).bind(...ADDRESS.map((c) => (src[c] ?? null) as string | null), from === "rental" ? home : r.id).run();
+}

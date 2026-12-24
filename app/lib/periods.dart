@@ -65,5 +65,12 @@ Period shiftPeriod(Period p, int dir, int fyStart) {
 Period? rentalPeriod(Map<String, dynamic> home) {
   if (home['start'] == null || home['end'] == null) return null;
   final s = DateTime.parse(home['start'] as String), e = DateTime.parse(home['end'] as String);
-  return Period(PeriodKind.home, s, e, '${home['nickname']} · ${_monYear.format(s)} – ${_monYear.format(e)}', homeId: home['id'] as int?);
+  return Period(PeriodKind.home, s, e, '${_placeLabel(home)} · ${_monYear.format(s)} – ${_monYear.format(e)}', homeId: home['id'] as int?);
+}
+
+String _placeLabel(Map<String, dynamic> r) {
+  final a = [r['address_line'], r['area']].where((x) => x != null && '$x'.trim().isNotEmpty).join(', ');
+  if (a.isNotEmpty) return a;
+  final n = (r['nickname'] as String?) ?? '';
+  return n.isEmpty || n == 'Current home' || n == 'Rented place' ? 'Rental' : n;
 }

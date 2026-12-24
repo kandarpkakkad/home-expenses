@@ -18,7 +18,7 @@ export const RESOURCES: Record<string, Resource> = {
     table: "rentals",
     columns: { nickname: "text", address_line: "text", area: "text", city: "text", pincode: "text",
       landlord_name: "text", landlord_phone: "text", map_url: "text", notes: "text" },
-    required: ["nickname"],
+    required: [],
     orderBy: "id DESC",
   },
   settlements: {
